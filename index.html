@@ -37,6 +37,7 @@ body{font-family:'DM Sans',sans-serif;background:radial-gradient(circle at 12% -
 .login-body{padding:24px 32px 28px}
 .login-title{font-size:13px;font-weight:600;color:var(--text2);margin-bottom:16px}
 .login-error{background:var(--red-bg);color:var(--red);border-radius:var(--radius);padding:8px 12px;font-size:12px;margin-bottom:12px;display:none}
+.login-label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
 .login-input{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;font-size:14px;font-family:'DM Sans',sans-serif;color:var(--text);outline:none;margin-bottom:10px;transition:border .15s}
 .login-input:focus{border-color:#f25a38;background:var(--surface);box-shadow:0 0 0 3px rgba(242,90,56,.12)}
 .login-btn{width:100%;background:var(--accent);color:#fff;border:none;border-radius:var(--radius);padding:11px;font-size:14px;font-weight:700;font-family:'DM Sans',sans-serif;cursor:pointer;transition:background .15s,transform .12s;box-shadow:0 8px 18px rgba(37,87,214,.18)}
@@ -738,12 +739,13 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
       <div class="login-title" id="loginTitle">Acesso administrativo</div>
       <div class="login-error" id="loginError">Senha incorreta. Tente novamente.</div>
       <div class="login-role-toggle">
-        <button class="login-role-btn active" id="loginRoleAdmin" onclick="setLoginRole('admin')" type="button">Administrador</button>
-        <button class="login-role-btn" id="loginRoleProfessor" onclick="setLoginRole('professor')" type="button">Professor</button>
+        <button class="login-role-btn active" id="loginRoleAdmin" aria-pressed="true" onclick="setLoginRole('admin')" type="button">Administrador</button>
+        <button class="login-role-btn" id="loginRoleProfessor" aria-pressed="false" onclick="setLoginRole('professor')" type="button">Professor</button>
       </div>
-      <input class="login-input" type="password" id="loginInput" placeholder="Senha de administrador..." onkeydown="if(event.key==='Enter')doLogin()">
+      <label class="login-label" id="loginPasswordLabel" for="loginInput">Senha de administrador</label>
+      <input class="login-input" type="password" id="loginInput" autocomplete="current-password" aria-describedby="loginRoleNote" onkeydown="if(event.key==='Enter')doLogin()">
       <button class="login-btn" onclick="doLogin()">Entrar</button>
-      <div class="login-admin-note">Este arquivo é para cadastrar e organizar a biblioteca. O professor recebe a versão gerada para consulta.</div>
+      <div class="login-admin-note" id="loginRoleNote">Cadastre, edite e organize os materiais da biblioteca. Para consultar o acervo como professor, selecione Professor.</div>
     </div>
   </div>
 </div>
@@ -3258,10 +3260,12 @@ function setLoginRole(role){
   document.getElementById('loginRoleAdmin')?.classList.toggle('active', loginRole==='admin');
   document.getElementById('loginRoleProfessor')?.classList.toggle('active', loginRole==='professor');
   document.getElementById('loginTitle').textContent = loginRole==='admin' ? 'Acesso administrativo' : 'Acesso do professor';
-  document.getElementById('loginInput').placeholder = loginRole==='admin' ? 'Senha de administrador...' : 'Senha do professor...';
-  document.querySelector('.login-admin-note').textContent = loginRole==='admin'
-    ? 'Use o acesso administrativo para cadastrar, editar e configurar a biblioteca.'
-    : 'Use o acesso do professor para consultar os materiais sempre atualizados, sem edição.';
+  document.getElementById('loginRoleAdmin').setAttribute('aria-pressed', String(loginRole==='admin'));
+  document.getElementById('loginRoleProfessor').setAttribute('aria-pressed', String(loginRole==='professor'));
+  document.getElementById('loginPasswordLabel').textContent = loginRole==='admin' ? 'Senha de administrador' : 'Senha do professor';
+  document.getElementById('loginRoleNote').textContent = loginRole==='admin'
+    ? 'Cadastre, edite e organize os materiais da biblioteca. Para consultar o acervo como professor, selecione Professor.'
+    : 'Entre para consultar os materiais da biblioteca. O perfil de professor tem acesso somente para consulta.';
   document.getElementById('loginError').style.display='none';
   document.getElementById('loginInput').value='';
   document.getElementById('loginInput').focus();
