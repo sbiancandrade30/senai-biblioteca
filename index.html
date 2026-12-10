@@ -853,8 +853,8 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
           <p id="pageSubMateriais">Acompanhe o tamanho da biblioteca e entre em uma disciplina/área para ver materiais, temas e detalhes. A Biblioteca continua independente de turmas específicas.</p>
         </div>
         <div class="inner-actions">
-          <button class="btn btn-outline" onclick="openQuickMaterialModal()">+ Cadastro rápido</button>
-          <button class="btn btn-primary" onclick="openModal()">+ Novo material</button>
+          <button class="btn btn-primary" onclick="openQuickMaterialModal()">+ Adicionar por link</button>
+          <button class="btn btn-outline" onclick="openModal()">+ Novo material</button>
         </div>
       </div>
       <div class="summary-row" id="adminSummary"></div>
@@ -878,8 +878,8 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
           <button class="btn btn-outline" onclick="abrirOrganizacao(currentAdminDiscId)">Organizar temas</button><button class="btn btn-outline" onclick="openThemeModal()">+ Novo tema</button>
           <button class="btn btn-outline" onclick="baixarModeloPlanilhaMateriais(currentAdminDiscId)">Baixar modelo</button>
           <button class="btn btn-outline" onclick="bulkSheetInput.click()">Importar planilha</button>
-          <button class="btn btn-outline" onclick="openQuickMaterialModal(currentAdminDiscId)">+ Cadastro rápido</button>
-          <button class="btn btn-primary" onclick="openModal(null, currentAdminDiscId)">+ Novo material</button>
+          <button class="btn btn-primary" onclick="openQuickMaterialModal(currentAdminDiscId)">+ Adicionar por link</button>
+          <button class="btn btn-outline" onclick="openModal(null, currentAdminDiscId)">+ Novo material</button>
         </div>
       </div>
       <div class="collapse-controls">
@@ -909,8 +909,8 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
         <button class="btn btn-outline" id="bulkModeBtn" onclick="toggleBulkSelectionMode()">Selecionar materiais</button>
         <button class="btn btn-outline bulk-head-actions" id="bulkSelectAllBtn" type="button">Selecionar tudo</button>
         <button class="btn btn-outline bulk-head-actions" id="bulkDeleteHeadBtn" type="button" style="color:var(--red);border-color:var(--red)" onclick="deleteSelectedMaterials()">Excluir selecionados</button>
-        <button class="btn btn-outline" onclick="openQuickMaterialModal()">+ Cadastro rápido</button>
-        <button class="btn btn-primary" onclick="openModal()">+ Novo material</button>
+        <button class="btn btn-primary" onclick="openQuickMaterialModal()">+ Adicionar por link</button>
+        <button class="btn btn-outline" onclick="openModal()">+ Novo material</button>
       </div>
     </div>
     <div class="summary-row" id="planSummary"></div>
@@ -1312,33 +1312,36 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
 <div class="modal-overlay" id="quickMaterialModalOverlay">
   <div class="modal" style="width:540px">
     <div class="modal-head">
-      <h2>Cadastro rápido</h2>
+      <h2>Adicionar materiais por link</h2>
       <button class="close-btn" onclick="closeQuickMaterialModal()">x</button>
     </div>
     <div class="modal-body">
       <div class="quick-note">
-        Cole um ou vários links, um por linha. A Biblioteca cria um material separado para cada link e tenta identificar o tipo automaticamente.
+        Cole os links compartilháveis do Drive, Canva ou outro serviço, um por linha. Cada link vira um material separado.
       </div>
       <div class="form-group">
-        <label class="form-label">Título <span style="font-weight:400;color:var(--text3)">(opcional)</span></label>
-        <input type="text" class="form-input" id="quickTitle" placeholder="ex: Aula 01 - Introdução ao tema">
-        <div style="font-size:11px;color:var(--text3);margin-top:6px">Se colar vários links, este título vira a base: Aula 01 - Material 1, Aula 01 - Material 2...</div>
+        <label class="form-label" for="quickLinksText">Links dos materiais</label>
+        <textarea class="form-input quick-textarea" id="quickLinksText" placeholder="Cole um link por linha"></textarea>
       </div>
       <div class="form-group">
-        <label class="form-label">Links *</label>
-        <textarea class="form-input quick-textarea" id="quickLinksText" placeholder="https://...\nhttps://...\nhttps://..."></textarea>
+        <label class="form-label" for="quickDisc">Disciplina / Área</label>
+        <select class="form-input" id="quickDisc" onchange="renderQuickThemeSelect()"></select>
       </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Disciplina / Área *</label>
-          <select class="form-input" id="quickDisc" onchange="renderQuickThemeSelect()"></select>
+      <details id="quickDetails" style="margin-top:12px">
+        <summary style="cursor:pointer">Título e tema (opcional)</summary>
+        <div class="form-row" style="margin-top:12px">
+          <div class="form-group">
+            <label class="form-label" for="quickTitle">Título <span style="font-weight:400;color:var(--text3)">(opcional)</span></label>
+            <input type="text" class="form-input" id="quickTitle" placeholder="ex: Aula 01 - Introdução ao tema">
+            <div style="font-size:11px;color:var(--text3);margin-top:6px">Se colar vários links, este título vira a base: Aula 01 - Material 1, Aula 01 - Material 2...</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="quickTema">Tema <span style="font-weight:400;color:var(--text3)">(opcional)</span></label>
+            <select class="form-input" id="quickTema" onchange="toggleNewThemeInput('quickTema','quickNewTema')"></select>
+            <input type="text" class="form-input" id="quickNewTema" placeholder="Nome do novo tema" style="display:none;margin-top:8px">
+          </div>
         </div>
-        <div class="form-group">
-          <label class="form-label">Tema <span style="font-weight:400;color:var(--text3)">(opcional)</span></label>
-          <select class="form-input" id="quickTema" onchange="toggleNewThemeInput('quickTema','quickNewTema')"></select>
-          <input type="text" class="form-input" id="quickNewTema" placeholder="Nome do novo tema" style="display:none;margin-top:8px">
-        </div>
-      </div>
+      </details>
     </div>
     <div class="modal-foot">
       <button class="btn btn-outline" onclick="closeQuickMaterialModal()">Cancelar</button>
@@ -4999,7 +5002,8 @@ function openQuickMaterialModal(preferredDiscId=null){
   document.getElementById('quickTitle').value='';
   document.getElementById('quickLinksText').value='';
   document.getElementById('quickMaterialModalOverlay').classList.add('open');
-  setTimeout(()=>document.getElementById('quickTitle').focus(),60);
+  document.getElementById('quickDetails').open=false;
+  setTimeout(()=>document.getElementById('quickLinksText').focus(),60);
 }
 function renderQuickThemeSelect(preselect=''){
   const discId=document.getElementById('quickDisc').value||GERAL_ID;
@@ -5103,7 +5107,7 @@ function salvarQuickMaterials(options={}){
     document.getElementById('quickLinksText').value='';
     document.getElementById('quickDisc').value=disciplinaId;
     renderQuickThemeSelect(chosenTemaId||lastTemaId);
-    document.getElementById('quickTitle').focus();
+    document.getElementById('quickLinksText').focus();
     showToast(message+' Continue cadastrando na mesma disciplina/tema.');
   } else {
     closeQuickMaterialModal();
