@@ -3663,9 +3663,9 @@ function renderProfessorHome(){
   const pres=presList.map(d=>discCardHtml(d,true)).join('');
   const ead=eadList.map(d=>discCardHtml(d,true)).join('');
   el.innerHTML = [
-    geral?renderDiscGroupHtml('Materiais gerais', geral, 1, false):'',
     renderDiscGroupHtml('Disciplinas presenciais', pres, presList.length, true),
-    renderDiscGroupHtml('Disciplinas EaD', ead, eadList.length, true)
+    renderDiscGroupHtml('Disciplinas EaD', ead, eadList.length, true),
+    geral?renderDiscGroupHtml('Materiais gerais', geral, 1, false):''
   ].filter(Boolean).join('');
 }
 
@@ -3850,16 +3850,16 @@ function renderAdminHome(){
   const jumpEl=document.getElementById('adminSectionJumps');
   if(jumpEl){
     jumpEl.innerHTML=[
-      geral?['admin-sec-geral','Materiais gerais']:'',
       presList.length?['admin-sec-presenciais','Presenciais']:'',
-      eadList.length?['admin-sec-ead','EaD']:''
+      eadList.length?['admin-sec-ead','EaD']:'',
+      geral?['admin-sec-geral','Materiais gerais']:''
     ].filter(Boolean).map(([id,label])=>`<button class="section-jump-btn" type="button" onclick="scrollToHomeSection('${escJsStr(id)}')">${escH(label)}</button>`).join('');
   }
   const blocks=[
     renderRecentHomeSection(scopedMaterials),
-    geral?renderDiscGroupHtml('Materiais gerais', geral, 1, false, 'admin-sec-geral'):'',
     renderDiscGroupHtml('Disciplinas/áreas presenciais', pres, presList.length, true, 'admin-sec-presenciais'),
-    renderDiscGroupHtml('Disciplinas/áreas EaD', ead, eadList.length, true, 'admin-sec-ead')
+    renderDiscGroupHtml('Disciplinas/áreas EaD', ead, eadList.length, true, 'admin-sec-ead'),
+    geral?renderDiscGroupHtml('Materiais gerais', geral, 1, false, 'admin-sec-geral'):''
   ].filter(Boolean).join('');
   document.getElementById('adminHomeContent').innerHTML = blocks || `<div class="empty"><h3>Nenhuma disciplina/área encontrada.</h3></div>`;
 }
@@ -6839,9 +6839,9 @@ function renderHomeProfessorOnly(){
   const pres=presList.map(d=>cardDisc(d.id)).filter(Boolean).join('');
   const ead=eadList.map(d=>cardDisc(d.id)).filter(Boolean).join('');
   const blocks=[
-    geral?groupBlockProfessorOnly('Materiais gerais',geral,1,false):'',
     groupBlockProfessorOnly('Disciplinas presenciais',pres,presList.length,true),
-    groupBlockProfessorOnly('Disciplinas EaD',ead,eadList.length,true)
+    groupBlockProfessorOnly('Disciplinas EaD',ead,eadList.length,true),
+    geral?groupBlockProfessorOnly('Materiais gerais',geral,1,false):''
   ].filter(Boolean).join('');
   document.getElementById('professorHomeContent').innerHTML=blocks;
 }
