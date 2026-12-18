@@ -1211,8 +1211,8 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
       <p class="cat-note">O Drive cria as pastas por curso, modalidade, disciplina, tipo e tema. Materiais gerais têm uma pasta própria.</p><div id="batchRows"></div>
       <details id="batchConfig" style="margin-top:14px">
         <summary style="cursor:pointer">Configurar integração com o Drive</summary>
-        <div class="form-group" style="margin-top:12px"><label class="form-label" for="batchUrl">URL do Apps Script de envio</label><input id="batchUrl" class="form-input" type="url" placeholder="https://script.google.com/macros/s/.../exec"></div>
-        <div class="form-group"><label class="form-label" for="batchToken">Chave de envio</label><input id="batchToken" class="form-input" type="password" autocomplete="off"><div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn btn-outline" onclick="generateBatchToken()">Gerar chave</button><button type="button" class="btn btn-outline" onclick="copyBatchToken()">Copiar chave</button></div></div>
+        <div class="form-group" style="margin-top:12px"><label class="form-label" for="batchUrl">URL do Apps Script de envio</label><input id="batchUrl" class="form-input" type="url" oninput="saveBatchConnectionDraft()" placeholder="https://script.google.com/macros/s/.../exec"></div>
+        <div class="form-group"><label class="form-label" for="batchToken">Chave de envio</label><input id="batchToken" class="form-input" type="password" autocomplete="off" oninput="saveBatchConnectionDraft()"><div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn btn-outline" onclick="generateBatchToken()">Gerar chave</button><button type="button" class="btn btn-outline" onclick="copyBatchToken()">Copiar chave</button></div></div>
         <button class="btn btn-outline" type="button" onclick="testBatchConnection()">Testar e salvar conexão</button>
         <span id="batchConnection" role="status" class="cat-note"></span>
       </details>
@@ -7860,7 +7860,7 @@ renderPlanTab = function(){
 };
 
 let batchItems=[], batchBusy=false;
-const BATCH_URL_KEY='senai_drive_upload_url', BATCH_TOKEN_KEY='senai_drive_upload_token';
+const BATCH_URL_KEY='senai_drive_upload_url', BATCH_TOKEN_KEY='senai_drive_upload_token', BATCH_TESTED_KEY='senai_drive_upload_tested';
 const batchEl=id=>document.getElementById(id);
 function openBatchUpload(preferredDiscId){
   const overlay=batchEl('batchUploadOverlay');
@@ -7873,8 +7873,9 @@ function openBatchUpload(preferredDiscId){
   if(!batchEl('batchDisc').value)batchEl('batchDisc').value=GERAL_ID;
   batchEl('batchUrl').value=localStorage.getItem(BATCH_URL_KEY)||'';
   batchEl('batchToken').value=localStorage.getItem(BATCH_TOKEN_KEY)||'';
-  batchEl('batchConfig').open=!batchEl('batchUrl').value;
-  batchEl('batchConnection').textContent='';
+  const verified=localStorage.getItem(BATCH_TESTED_KEY)==='yes';
+  batchEl('batchConfig').open=!verified;
+  batchEl('batchConnection').textContent=verified?'Conexão salva neste navegador.':(batchEl('batchUrl').value||batchEl('batchToken').value?'Configuração guardada. Faça o teste de conexão.':'');
   renderBatchRows();
   overlay.classList.add('open');
 }
@@ -7946,9 +7947,20 @@ function renderBatchRows(){
   batchEl('batchSave').disabled=batchBusy||!batchItems.length&&!batchEl('batchLinks').value.trim();
   if(!batchItems.length)el.innerHTML='<p class="cat-note">Adicione arquivos ou links para começar.</p>';
 }
+function saveBatchConnectionDraft(){
+  try{
+    localStorage.setItem(BATCH_URL_KEY,batchEl('batchUrl').value.trim());
+    localStorage.setItem(BATCH_TOKEN_KEY,batchEl('batchToken').value.trim());
+    localStorage.removeItem(BATCH_TESTED_KEY);
+    batchEl('batchConnection').textContent='Configuração guardada. Faça o teste de conexão.';
+  }catch(error){
+    batchEl('batchConnection').textContent='Este navegador não permitiu guardar a configuração.';
+  }
+}
 function generateBatchToken(){
   if(batchEl('batchToken').value&&!confirm('Gerar outra chave? Será necessário atualizá-la no Apps Script.'))return;
   batchEl('batchToken').value=Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('');
+  saveBatchConnectionDraft();
   batchEl('batchConnection').textContent='Chave gerada. Copie para a propriedade UPLOAD_TOKEN no Apps Script.';
 }
 async function copyBatchToken(){
@@ -7971,12 +7983,14 @@ async function batchRequest(connection,data){
 }
 async function testBatchConnection(){
   const status=batchEl('batchConnection');
+  saveBatchConnectionDraft();
   status.textContent='Testando…';
   try{
     const connection=batchConnection();
     const result=await batchRequest(connection,{action:'test'});
     localStorage.setItem(BATCH_URL_KEY,connection.url);
     localStorage.setItem(BATCH_TOKEN_KEY,connection.token);
+    localStorage.setItem(BATCH_TESTED_KEY,'yes');
     status.textContent='Conectado: '+result.folder;
   }catch(err){status.textContent='Falha: '+err.message;}
 }
