@@ -835,7 +835,7 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
     <button class="tab-btn" hidden data-tab="planejamento" onclick="setTab('planejamento',this)"><span class="tab-full">Acervo</span><span class="tab-short">Acervo</span></button>
     <button class="tab-btn" data-tab="organizar" onclick="setTab('organizar',this)"><span class="tab-full">Organizar</span><span class="tab-short">Organizar</span></button>
     <button class="tab-btn" hidden data-tab="arquivo" onclick="setTab('arquivo',this)"><span class="tab-full">Arquivo</span><span class="tab-short">Arquivo</span></button>
-    <button class="tab-btn" hidden data-tab="lixeira" onclick="setTab('lixeira',this)"><span class="tab-full">Lixeira</span><span class="tab-short">Lixeira</span></button>
+    <button class="tab-btn" data-tab="lixeira" onclick="setTab('lixeira',this)"><span class="tab-full">Lixeira</span><span class="tab-short">Lixeira</span></button>
     <button class="tab-btn" data-tab="revisao" onclick="setTab('revisao',this)"><span class="tab-full">Pendências</span><span class="tab-short">Pendências</span></button>
     <button class="tab-btn" data-tab="configuracoes" onclick="setTab('configuracoes',this)"><span class="tab-full">Configurações</span><span class="tab-short">Config.</span></button>
   </div>
@@ -853,6 +853,7 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
           <p id="pageSubMateriais">Acompanhe o tamanho da biblioteca e entre em uma disciplina/área para ver materiais, temas e detalhes. A Biblioteca continua independente de turmas específicas.</p>
         </div>
         <div class="inner-actions">
+          <button class="btn btn-outline" onclick="openDiscModal()">+ Nova disciplina</button>
           <button class="btn btn-primary" onclick="openQuickMaterialModal()">+ Adicionar por link</button>
           <button class="btn btn-outline" onclick="openModal()">+ Novo material</button>
         </div>
@@ -3373,6 +3374,7 @@ function abrirApp(){
   renderConfigTab();
   renderBulkActionBar();
   startCloudAutoSync();
+  if(!cloudConfigured())maintainTrash();
 }
 
 function visualizarComoProfessor(){
@@ -4302,7 +4304,7 @@ function showMaterialDetail(id){
     <button class="btn btn-outline" onclick="compartilharMaterial('${escJsStr(m.id)}')">Compartilhar</button>
     ${!professorMode && isArchived(m)?`<button class="btn btn-outline" onclick="restaurarMaterial('${escJsStr(m.id)}'); closeMaterialDetailModal()">Restaurar</button>`:''}
     ${!professorMode && !isArchived(m) && needsMaterialReview(m)?`<button class="btn btn-outline" onclick="markMaterialReady('${escJsStr(m.id)}'); showMaterialDetail('${escJsStr(m.id)}')">Marcar como revisado</button>`:''}
-    ${!professorMode && isArchived(m)?`<button class="btn btn-outline" style="color:var(--red);border-color:var(--red)" onclick="excluirMaterial('${escJsStr(m.id)}'); closeMaterialDetailModal()">Excluir</button>`:''}
+    ${!professorMode?`<button class="btn btn-outline" style="color:var(--red);border-color:var(--red)" onclick="excluirMaterial('${escJsStr(m.id)}'); closeMaterialDetailModal()">Excluir</button>`:''}
     ${!professorMode && !isArchived(m)?`<button class="btn btn-primary" onclick="closeMaterialDetailModal(); openModal('${escJsStr(m.id)}')">Editar</button>`:''}
   `;
   document.getElementById('materialDetailModalOverlay').classList.add('open');
@@ -4563,8 +4565,8 @@ Object.assign(window,{
   themeDrop
 });
 function refreshMaterialViews(){
-  renderAdminHome();
   if(currentAdminDiscId) renderAdminDisc();
+  else renderAdminHome();
   if(document.getElementById('tabPlanejamento')?.style.display !== 'none') renderPlanTab();
   if(document.getElementById('tabRevisao')?.style.display !== 'none') renderReviewTab();
 }
@@ -4590,23 +4592,23 @@ function deleteSelectedMaterials(){
   syncSelectedIdsFromChecks();
   const ids=[...selectedMaterialIds].filter(id=>D.materiais.some(m=>m.id===id));
   if(!ids.length) return;
-  if(!confirm(`Excluir definitivamente ${ids.length} material${ids.length!==1?'is':''} selecionado${ids.length!==1?'s':''}?\n\nEsta ação não pode ser desfeita.`)) return;
+  if(!confirm(`Mover ${ids.length} material(is) para a Lixeira? Você poderá restaurar por 30 dias.`)) return;
   D.materiais=D.materiais.filter(m=>!ids.includes(m.id));
   salvar();
   clearMaterialSelection();
   refreshMaterialViews();
-  showToast(`${ids.length} material${ids.length!==1?'is':''} excluído${ids.length!==1?'s':''}.`);
+  showToast(`${ids.length} material(is) movido(s) para a Lixeira.`);
 }
 function resetarTodosMateriais(){
   const total=D.materiais.length;
   if(!total){ showToast('Não há materiais para excluir.'); return; }
-  if(!confirm(`Excluir definitivamente os ${total} materiais da Biblioteca?\n\nDisciplinas, temas, tipos e configurações serão mantidos.`)) return;
-  if(!confirm('Confirma a exclusão definitiva de todos os materiais?')) return;
+  if(!confirm(`Mover os ${total} materiais da Biblioteca para a Lixeira por 30 dias?`)) return;
+  if(!confirm('Confirma o envio de todos os materiais para a Lixeira?')) return;
   D.materiais=[];
   salvar();
   clearMaterialSelection();
   refreshMaterialViews();
-  showToast('Todos os materiais foram excluídos.');
+  showToast('Todos os materiais foram movidos para a Lixeira.');
 }
 let planQuickFilter = '';
 function togglePlanMobileFilters(){
@@ -5304,8 +5306,8 @@ function salvarMaterial(options={}){
 }
 function excluirMaterial(id){
   const m=D.materiais.find(x=>x.id===id); if(!m) return;
-  if(!confirm(`Excluir "${m.titulo}"?`)) return;
-  D.materiais=D.materiais.filter(x=>x.id!==id); salvar(); renderAdminDisc(); renderAdminHome(); if(document.getElementById('tabPlanejamento')?.style.display !== 'none') renderPlanTab(); if(document.getElementById('tabRevisao')?.style.display !== 'none') renderReviewTab(); showToast('Material excluído.');
+  if(!confirm(`Mover "${m.titulo}" para a Lixeira? Você poderá restaurar por 30 dias.`)) return;
+  D.materiais=D.materiais.filter(x=>x.id!==id); salvar(); refreshMaterialViews(); showToast('Material movido para a Lixeira.');
 }
 function arquivarMaterial(id){
   const m=D.materiais.find(x=>x.id===id); if(!m) return;
@@ -5382,14 +5384,10 @@ function salvarTema(){
   showToast(editingThemeId?'Tema atualizado!':'Tema criado!');
 }
 function excluirTema(id){
-  const t=D.temas.find(x=>x.id===id); if(!t) return;
-  const used=D.materiais.filter(m=>m.temaId===id).length;
-  if(used){ showToast(`Não dá para excluir: há ${used} material${used!==1?'is':''} neste tema.`,true); return; }
-  if(!confirm(`Excluir o tema "${t.nome}"?`)) return;
-  const wasPlan=document.getElementById('tabPlanejamento')?.style.display !== 'none';
-  D.temas=D.temas.filter(x=>x.id!==id); salvar();
-  if(wasPlan) renderPlanTab(); else { renderAdminDiscSelectors(); renderAdminDisc(); renderAdminHome(); }
-  showToast('Tema excluído.');
+  if(!D.temas.some(t=>t.id===id))return;
+  orgScope='temas';
+  orgDisc=D.temas.find(t=>t.id===id).disciplinaId;
+  orgExcluir([id]);
 }
 
 // ════════════════════════════════════════════════════════
@@ -5680,11 +5678,9 @@ function salvarDisciplina(){
   salvar(); closeDiscModal(); renderConfigTab(); renderAdminHome(); if(sessionStorage.getItem('mat_admin_tab')==='pastas') renderPastasHome(); showToast(editingDiscId?'Disciplina atualizada!':'Disciplina criada!');
 }
 function excluirDisc(id){
-  const d=D.disciplinas.find(x=>x.id===id); if(!d) return;
-  const mats=matsDaDisc(id).length, temas=countTema(id);
-  if(mats||temas){ showToast(`Não dá para excluir: há ${mats} material${mats!==1?'is':''} e ${temas} tema${temas!==1?'s':''} vinculados.`,true); return; }
-  if(!confirm(`Excluir a disciplina "${d.nome}"?`)) return;
-  D.disciplinas=D.disciplinas.filter(x=>x.id!==id); salvar(); renderConfigTab(); renderAdminHome(); showToast('Disciplina excluída.');
+  if(!D.disciplinas.some(d=>d.id===id))return;
+  orgScope='disciplinas';
+  orgExcluir([id]);
 }
 function moverDisc(id,dir){ moverOrdem(D.disciplinas,id,dir); salvar(); renderConfigTab(); renderAdminHome(); }
 function moverOrdem(arr,id,dir){
@@ -6434,6 +6430,7 @@ async function syncFromCloud(manual=false){
       const ok=confirm('A nuvem parece estar igual à cópia local.\n\nDeseja recarregar mesmo assim?');
       if(!ok) return;
     } else if(!manual && localTime && cloudTime && cloudTime<=localTime) {
+      maintainTrash();
       setSyncBadge('ok');
       return;
     }
@@ -7138,7 +7135,7 @@ function orgRenderRows(){
  orgUpdateSelection();
 }
 function orgUpdateSelection(){document.getElementById('orgNum').textContent=orgSelected.size+' selecionados';for(const id of ['orgMover','orgExcluir','orgClear'])document.getElementById(id).disabled=!orgSelected.size;}
-function orgMutar(fn,msg){const before=JSON.stringify(D);try{fn();salvar();orgUndo={before,after:JSON.stringify(D)};orgSelected.clear();renderOrganizar();if(sessionStorage.getItem('mat_admin_tab')==='pastas' && !document.getElementById('pastasDisc').hidden && document.getElementById('pastasDisc').style.display!=='none')catRender();showToast(msg);return true;}catch(e){D=JSON.parse(before);showToast(e.message||'Não foi possível salvar a alteração.',true);return false;}}
+function orgMutar(fn,msg){const before=JSON.stringify(D);try{fn();salvar();orgUndo={before,after:JSON.stringify(D)};orgSelected.clear();renderOrganizar();if(sessionStorage.getItem('mat_admin_tab')==='materiais'){if(currentAdminDiscId) {renderAdminDiscSelectors();renderAdminDisc();} else renderAdminHome();}else if(sessionStorage.getItem('mat_admin_tab')==='configuracoes')renderConfigTab();if(sessionStorage.getItem('mat_admin_tab')==='pastas' && !document.getElementById('pastasDisc').hidden && document.getElementById('pastasDisc').style.display!=='none')catRender();showToast(msg);return true;}catch(e){D=JSON.parse(before);showToast(e.message||'Não foi possível salvar a alteração.',true);return false;}}
 function orgDialog(title,body,submit){
  let dialog=document.getElementById('orgDialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='orgDialog';document.body.append(dialog);}
  dialog.innerHTML=`<form id="orgForm"><div class="cat-head"><h2>${escH(title)}</h2><button type="button" id="orgClose" class="btn btn-outline">Cancelar</button></div>${body}<p id="orgError" role="alert" class="org-danger"></p><div class="cat-tools"><button type="submit" class="btn btn-primary" id="orgConfirm">Confirmar</button></div></form>`;
@@ -7177,26 +7174,47 @@ function orgExcluir(ids=[...orgSelected]){
  if(!ids.length)return;
  const disc=orgScope==='disciplinas',items=(disc?D.disciplinas:D.temas).filter(x=>ids.includes(x.id)),themeIds=new Set(disc?D.temas.filter(t=>ids.includes(t.disciplinaId)).map(t=>t.id):ids);
  const materials=D.materiais.filter(m=>disc?ids.includes(m.disciplinaId):themeIds.has(m.temaId));
- orgDialog('Excluir '+items.length+' '+(disc?'disciplinas':'temas'),`<p class="cat-note">${escH(items.slice(0,5).map(x=>x.nome).join(', '))}${items.length>5?'…':''}</p><p class="cat-note">Serão removidos ${disc?themeIds.size+' temas e os catálogos das disciplinas':'os registros desses temas no catálogo'}. Existem ${materials.length} materiais vinculados.</p>${disc&&materials.length?`<label class="form-label" for="orgDestino">Destino dos materiais preservados (ficarão sem tema)</label><select class="form-input" id="orgDestino"><option value="${escH(GERAL_ID)}">Materiais gerais</option>${orgOptions(ids)}</select>`:''}${materials.length?`<label class="cat-check"><input type="checkbox" id="orgDeleteMaterials"> Excluir também os ${materials.length} materiais vinculados</label><p class="cat-note">Desmarcado: os materiais serão mantidos ${disc?'no destino acima':'na mesma disciplina'}, sem tema.</p>`:''}<p class="cat-note">Você poderá usar “Desfazer última alteração” imediatamente após confirmar.</p>`,()=>orgMutar(()=>{
+ orgDialog('Excluir '+items.length+' '+(disc?'disciplinas':'temas'),`<p class="cat-note">${escH(items.slice(0,5).map(x=>x.nome).join(', '))}${items.length>5?'…':''}</p><p class="cat-note">Serão removidos ${disc?themeIds.size+' temas e os catálogos das disciplinas':'os registros desses temas no catálogo'}. Existem ${materials.length} materiais vinculados.</p>${disc&&materials.length?`<label class="form-label" for="orgDestino">Destino dos materiais preservados (ficarão sem tema)</label><select class="form-input" id="orgDestino"><option value="${escH(GERAL_ID)}">Materiais gerais</option>${orgOptions(ids)}</select>`:''}${materials.length?`<label class="cat-check"><input type="checkbox" id="orgDeleteMaterials"> Mover também os ${materials.length} materiais vinculados para a Lixeira</label><p class="cat-note">Desmarcado: os materiais serão mantidos ${disc?'no destino acima':'na mesma disciplina'}, sem tema.</p>`:''}<p class="cat-note">Você poderá restaurar a exclusão na Lixeira por 30 dias.</p>`,()=>orgMutar(()=>{
  const remove=document.getElementById('orgDeleteMaterials')?.checked;const target=disc?(document.getElementById('orgDestino')?.value||GERAL_ID):null;
  if(remove){const matIds=new Set(materials.map(m=>m.id));D.materiais=D.materiais.filter(m=>!matIds.has(m.id));for(const c of Object.values(D.catalogos||{}))for(const v of Object.values(c.celulas||{}))if(matIds.has(v.materialId))v.materialId='';}
  else materials.forEach(m=>{m.temaId='';if(disc)m.disciplinaId=target;});
  D.temas=D.temas.filter(t=>!themeIds.has(t.id));
  for(const c of Object.values(D.catalogos||{})){for(const key of Object.keys(c.celulas||{})){if(themeIds.has(JSON.parse(key)[0].replace(/^tema:/,'')))delete c.celulas[key];}for(const id of themeIds){if(c.nomes)delete c.nomes['tema:'+id];c.ocultos=(c.ocultos||[]).filter(r=>r!=='tema:'+id);}}
  if(disc){D.disciplinas=D.disciplinas.filter(d=>!ids.includes(d.id));for(const id of ids)if(D.catalogos)delete D.catalogos[id];if(ids.includes(currentAdminDiscId))currentAdminDiscId=null;if(ids.includes(orgDisc))orgDisc='';}
- },'Itens excluídos. Use Desfazer para restaurar.'));
+ },'Itens movidos para a Lixeira.'));
 }
 
 
 
 // Recuperação, atualização das telas e ferramentas de manutenção.
 let melhoriasSaved=null,melhoriasSkipTrash=false;
+const TRASH_RETENTION_DAYS=30;
+const TRASH_DAY_MS=24*60*60*1000;
+function trashDaysLeft(entry, now=Date.now()){
+ const deletedAt=Date.parse(entry.date);
+ if(!Number.isFinite(deletedAt))return TRASH_RETENTION_DAYS;
+ return Math.max(0,Math.ceil((deletedAt+TRASH_RETENTION_DAYS*TRASH_DAY_MS-now)/TRASH_DAY_MS));
+}
+function removeExpiredTrash(now=Date.now()){
+ const entries=Array.isArray(D.lixeira)?D.lixeira:[];
+ const remaining=entries.filter(entry=>trashDaysLeft(entry,now)>0);
+ if(remaining.length===entries.length)return false;
+ D.lixeira=remaining;
+ return true;
+}
+function maintainTrash(){
+ if(sessionStorage.getItem('mat_mode')!=='admin')return;
+ const before=D.lixeira;
+ if(!removeExpiredTrash())return;
+ try{salvar();}catch(err){D.lixeira=before;showToast('Não foi possível atualizar a lixeira.',true);}
+}
 const RECOVERY_KEY='senai_recovery_before_import_v1';
 function melhoriasBaseline(){melhoriasSaved=JSON.parse(JSON.stringify(D));}
 const salvarAnterior=salvar;
 salvar=function(options={}){
  const previous=melhoriasSaved;
  const trashBefore=JSON.parse(JSON.stringify(D.lixeira||[]));
+ if(options.mark!==false&&sessionStorage.getItem('mat_mode')==='admin')removeExpiredTrash();
  if(previous&&!melhoriasSkipTrash){
   const changes={};let count=0;
   for(const key of ['disciplinas','temas','materiais','tipos']){
@@ -7208,6 +7226,12 @@ salvar=function(options={}){
   // Colunas removidas do catálogo também podem ser recuperadas.
   for(const [id,c] of Object.entries(previous.catalogos||{})){const now=D.catalogos?.[id];if(!now)continue;for(const field of ['tipos','avaliacaoTipos','linhas'])count+=(c[field]||[]).filter(t=>!(now[field]||[]).some(x=>x.id===t.id)).length;}
   if(count){
+   const removedMaterialIds=new Set(changes.materiais.removed.map(m=>m.id));
+   for(const catalog of Object.values(D.catalogos||{})){
+    for(const cell of Object.values(catalog.celulas||{})){
+     if(removedMaterialIds.has(cell.materialId)){delete cell.materialId;delete cell.autoVinculo;}
+    }
+   }
    const catalogos=[];
    for(const id of new Set([...Object.keys(previous.catalogos||{}),...Object.keys(D.catalogos||{})])){
     const before=previous.catalogos?.[id],after=D.catalogos?.[id];if(JSON.stringify(before)!==JSON.stringify(after))catalogos.push({id,before:before||null,after:after||null});
@@ -7237,7 +7261,7 @@ function melhoriasRefresh(){
 const renderAfterCloudAnterior=renderAfterCloudLoad;
 renderAfterCloudLoad=function(){
  // Não substituir o conteúdo de um formulário que a pessoa ainda está editando.
- melhoriasBaseline();renderAfterCloudAnterior();if(sessionStorage.getItem('mat_mode')!=='professor')melhoriasRefresh();
+ melhoriasBaseline();renderAfterCloudAnterior();if(sessionStorage.getItem('mat_mode')!=='professor'){maintainTrash();melhoriasRefresh();}
 };
 const syncFromCloudAnterior=syncFromCloud;
 syncFromCloud=async function(manual=false){if(document.querySelector('dialog[open],.modal-overlay.open')||pendingSheetImport){if(manual)showToast('Conclua ou feche a edição antes de carregar os dados da nuvem.',true);return;}return syncFromCloudAnterior(manual);};
@@ -7264,17 +7288,17 @@ importarDados=function(input){
  reader.readAsText(file);input.value='';
 };
 function renderLixeira(){
+ maintainTrash();
  const host=document.getElementById('tabLixeira'),items=[...(D.lixeira||[])].reverse();
  let recovery=null;try{recovery=JSON.parse(localStorage.getItem(RECOVERY_KEY)||'null');}catch{}
- host.innerHTML=`<div class="cat-head"><div><h2 style="font-size:26px">Lixeira e recuperação</h2><p>As exclusões ficam guardadas com seus vínculos. Você pode restaurar mesmo depois de fechar a página.</p></div><button class="btn btn-outline" id="trashBackup">Exportar backup completo</button></div>${recovery?`<div class="org-bulk"><span>Cópia anterior à última importação: ${escH(formatDateTime(recovery.date))}</span><button class="btn btn-outline" id="trashRecoveryDownload">Baixar cópia anterior</button><button class="btn btn-outline" id="trashRecoveryRestore">Restaurar cópia anterior</button></div>`:''}<div class="cat-tools"><button class="btn btn-outline org-danger" id="trashEmpty" ${items.length?'':'disabled'}>Esvaziar lixeira</button></div><div id="trashList">${items.map(e=>`<div class="org-row"><div><strong>${e.count} itens excluídos</strong><p class="cat-note">${escH(formatDateTime(e.date))} · ${escH(Object.entries(e.changes).filter(([,v])=>v.removed.length).map(([k,v])=>v.removed.length+' '+k).join(', '))}</p><p class="cat-note">${escH(Object.values(e.changes).flatMap(v=>v.removed).slice(0,4).map(x=>x.nome||x.titulo||'Material').join(' · '))}</p></div><div class="org-row-actions"><button class="btn btn-outline" data-trash-restore="${escH(e.id)}">Restaurar</button><button class="a-btn danger" data-trash-delete="${escH(e.id)}">Excluir definitivamente</button></div></div>`).join('')||'<p class="cat-empty">Nenhum item na lixeira.</p>'}</div>`;
+ host.innerHTML=`<div class="cat-head"><div><h2 style="font-size:26px">Lixeira e recuperação</h2><p>Os itens excluídos permanecem aqui por 30 dias e podem ser restaurados nesse período. A limpeza ocorre ao abrir ou atualizar a biblioteca como administrador.</p></div><button class="btn btn-outline" id="trashBackup">Exportar backup completo</button></div>${recovery?`<div class="org-bulk"><span>Cópia anterior à última importação: ${escH(formatDateTime(recovery.date))}</span><button class="btn btn-outline" id="trashRecoveryDownload">Baixar cópia anterior</button><button class="btn btn-outline" id="trashRecoveryRestore">Restaurar cópia anterior</button></div>`:''}<div id="trashList">${items.map(e=>`<div class="org-row"><div><strong>${e.count} ${e.count===1?'item excluído':'itens excluídos'}</strong><p class="cat-note">${trashDaysLeft(e)} dia(s) restante(s)</p><p class="cat-note">${escH(formatDateTime(e.date))} · ${escH(Object.entries(e.changes).filter(([,v])=>v.removed.length).map(([k,v])=>v.removed.length+' '+k).join(', '))}</p><p class="cat-note">${escH(Object.values(e.changes).flatMap(v=>v.removed).slice(0,4).map(x=>x.nome||x.titulo||'Material').join(' · '))}</p></div><div class="org-row-actions"><button class="btn btn-outline" data-trash-restore="${escH(e.id)}">Restaurar</button></div></div>`).join('')||'<p class="cat-empty">Nenhum item na lixeira.</p>'}</div>`;
  document.getElementById('trashBackup').onclick=exportarDados;
  host.querySelectorAll('[data-trash-restore]').forEach(b=>b.onclick=()=>restaurarLixeira(b.dataset.trashRestore));
- host.querySelectorAll('[data-trash-delete]').forEach(b=>b.onclick=()=>{if(!confirm('Excluir definitivamente este grupo? Esta ação não pode ser desfeita.'))return;D.lixeira=D.lixeira.filter(e=>e.id!==b.dataset.trashDelete);salvar();renderLixeira();});
- document.getElementById('trashEmpty').onclick=()=>{if(!confirm('Esvaziar definitivamente toda a lixeira?'))return;D.lixeira=[];salvar();renderLixeira();};
  if(recovery){document.getElementById('trashRecoveryDownload').onclick=()=>baixarJSON(recovery.data,'biblioteca_antes_da_importacao.json');document.getElementById('trashRecoveryRestore').onclick=()=>{if(!confirm('Restaurar a cópia anterior? Primeiro será baixado um backup da Biblioteca atual.'))return;exportarDados();const previous=JSON.parse(JSON.stringify(D));try{const restored=validarBackup(recovery.data);melhoriasSkipTrash=true;D=restored;salvar();localStorage.setItem(RECOVERY_KEY,JSON.stringify({date:isoNow(),data:previous}));renderAfterCloudLoad();}catch(err){D=previous;showToast(err.message,true);}finally{melhoriasSkipTrash=false;}};}
 }
 function restaurarLixeira(id){
- const entry=(D.lixeira||[]).find(x=>x.id===id);if(!entry)return;
+ maintainTrash();
+ const entry=(D.lixeira||[]).find(x=>x.id===id);if(!entry){renderLixeira();return showToast('O prazo de recuperação terminou.',true);}
  try{
   for(const [key,v] of Object.entries(entry.changes)){
    for(const x of v.removed)if(D[key].some(r=>r.id===x.id))throw Error('Já existe um item com o mesmo identificador. Nenhum dado foi substituído.');
@@ -7754,7 +7778,7 @@ const gruposDaNavegacao = {
  },
  organizacao: {
   principal: 'organizar',
-  opcoes: {organizar:'Disciplinas e temas',arquivo:'Arquivados',lixeira:'Lixeira'}
+  opcoes: {organizar:'Disciplinas e temas',arquivo:'Arquivados'}
  }
 };
 
