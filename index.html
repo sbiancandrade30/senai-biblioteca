@@ -854,7 +854,7 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
         </div>
         <div class="inner-actions">
           <button class="btn btn-outline" onclick="openDiscModal()">+ Nova disciplina</button>
-          <button class="btn btn-primary" onclick="openQuickMaterialModal()">+ Adicionar por link</button>
+          <button class="btn btn-primary" onclick="openBatchUpload()">+ Adicionar materiais</button>
           <button class="btn btn-outline" onclick="openModal()">+ Novo material</button>
         </div>
       </div>
@@ -879,7 +879,7 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
           <button class="btn btn-outline" onclick="abrirOrganizacao(currentAdminDiscId)">Organizar temas</button><button class="btn btn-outline" onclick="openThemeModal()">+ Novo tema</button>
           <button class="btn btn-outline" onclick="baixarModeloPlanilhaMateriais(currentAdminDiscId)">Baixar modelo</button>
           <button class="btn btn-outline" onclick="bulkSheetInput.click()">Importar planilha</button>
-          <button class="btn btn-primary" onclick="openQuickMaterialModal(currentAdminDiscId)">+ Adicionar por link</button>
+          <button class="btn btn-primary" onclick="openBatchUpload(currentAdminDiscId)">+ Adicionar materiais</button>
           <button class="btn btn-outline" onclick="openModal(null, currentAdminDiscId)">+ Novo material</button>
         </div>
       </div>
@@ -910,7 +910,7 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
         <button class="btn btn-outline" id="bulkModeBtn" onclick="toggleBulkSelectionMode()">Selecionar materiais</button>
         <button class="btn btn-outline bulk-head-actions" id="bulkSelectAllBtn" type="button">Selecionar tudo</button>
         <button class="btn btn-outline bulk-head-actions" id="bulkDeleteHeadBtn" type="button" style="color:var(--red);border-color:var(--red)" onclick="deleteSelectedMaterials()">Excluir selecionados</button>
-        <button class="btn btn-primary" onclick="openQuickMaterialModal()">+ Adicionar por link</button>
+        <button class="btn btn-primary" onclick="openBatchUpload()">+ Adicionar materiais</button>
         <button class="btn btn-outline" onclick="openModal()">+ Novo material</button>
       </div>
     </div>
@@ -1188,6 +1188,37 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
       </div>
     </div>
 
+  </div>
+</div>
+
+<!-- ENVIO DE MATERIAIS -->
+<div class="modal-overlay" id="batchUploadOverlay">
+  <div class="modal modal-wide" style="width:760px">
+    <div class="modal-head"><h2>Adicionar materiais</h2><button class="close-btn" id="batchClose" onclick="closeBatchUpload()" aria-label="Fechar">×</button></div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label" for="batchDisc">Disciplina / Área</label>
+        <select class="form-input" id="batchDisc" onchange="changeBatchDisc()"></select>
+      </div>
+      <div id="batchDrop" tabindex="0" role="button" aria-label="Selecionar arquivos" style="border:2px dashed var(--border);border-radius:14px;padding:24px;text-align:center;cursor:pointer;margin:10px 0" onclick="batchFileInput.click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();batchFileInput.click()}" ondragover="event.preventDefault();this.style.borderColor='var(--accent)'" ondragleave="this.style.borderColor=''" ondrop="event.preventDefault();this.style.borderColor='';addBatchFiles(event.dataTransfer.files)">
+        <strong>Arraste os arquivos aqui</strong><div class="cat-note">ou clique para selecionar vários arquivos · até 10 MB por arquivo</div>
+      </div>
+      <input id="batchFileInput" type="file" multiple hidden onchange="addBatchFiles(this.files);this.value=''">
+      <div class="form-group">
+        <label class="form-label" for="batchLinks">Links compartilháveis (opcional)</label>
+        <div style="display:flex;gap:8px"><textarea class="form-input" id="batchLinks" rows="2" placeholder="Cole um link por linha"></textarea><button class="btn btn-outline" type="button" onclick="addBatchLinks()">Adicionar links</button></div>
+      </div>
+      <p class="cat-note">O Drive cria as pastas por curso, modalidade, disciplina, tipo e tema. Materiais gerais têm uma pasta própria.</p><div id="batchRows"></div>
+      <details id="batchConfig" style="margin-top:14px">
+        <summary style="cursor:pointer">Configurar integração com o Drive</summary>
+        <div class="form-group" style="margin-top:12px"><label class="form-label" for="batchUrl">URL do Apps Script de envio</label><input id="batchUrl" class="form-input" type="url" placeholder="https://script.google.com/macros/s/.../exec"></div>
+        <div class="form-group"><label class="form-label" for="batchToken">Chave de envio</label><input id="batchToken" class="form-input" type="password" autocomplete="off"><div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn btn-outline" onclick="generateBatchToken()">Gerar chave</button><button type="button" class="btn btn-outline" onclick="copyBatchToken()">Copiar chave</button></div></div>
+        <button class="btn btn-outline" type="button" onclick="testBatchConnection()">Testar e salvar conexão</button>
+        <span id="batchConnection" role="status" class="cat-note"></span>
+      </details>
+      <p id="batchStatus" role="status" aria-live="polite" class="cat-note"></p>
+    </div>
+    <div class="modal-foot"><button class="btn btn-outline" onclick="closeBatchUpload()">Fechar</button><button class="btn btn-primary" id="batchSave" onclick="saveBatch()">Salvar materiais</button></div>
   </div>
 </div>
 
@@ -7827,6 +7858,198 @@ renderPlanTab = function(){
  button.onclick = hasMaterials?clearPlanFilters:()=>setTab('materiais',document.querySelector('.tab-btn[data-tab="materiais"]'));
  empty.append(button);
 };
+
+let batchItems=[], batchBusy=false;
+const BATCH_URL_KEY='senai_drive_upload_url', BATCH_TOKEN_KEY='senai_drive_upload_token';
+const batchEl=id=>document.getElementById(id);
+function openBatchUpload(preferredDiscId){
+  const overlay=batchEl('batchUploadOverlay');
+  if(batchBusy)return;
+  batchItems=[];
+  batchEl('batchLinks').value='';
+  batchEl('batchStatus').textContent='';
+  batchEl('batchDisc').innerHTML='<option value="'+GERAL_ID+'">'+escH(D.nomeGeral||'Materiais gerais')+'</option>'+discsOrdenadas().map(d=>'<option value="'+escH(d.id)+'">'+escH(d.nome)+'</option>').join('');
+  batchEl('batchDisc').value=preferredDiscId||lastMaterialDefaults.disciplinaId||GERAL_ID;
+  if(!batchEl('batchDisc').value)batchEl('batchDisc').value=GERAL_ID;
+  batchEl('batchUrl').value=localStorage.getItem(BATCH_URL_KEY)||'';
+  batchEl('batchToken').value=localStorage.getItem(BATCH_TOKEN_KEY)||'';
+  batchEl('batchConfig').open=!batchEl('batchUrl').value;
+  batchEl('batchConnection').textContent='';
+  renderBatchRows();
+  overlay.classList.add('open');
+}
+function closeBatchUpload(){
+  if(batchBusy)return;
+  if(batchItems.length&&!confirm('Fechar e descartar os itens ainda não cadastrados?'))return;
+  batchItems=[];
+  batchEl('batchUploadOverlay').classList.remove('open');
+}
+function batchType(title,link=''){
+  const name=normalizar(title);
+  const byName=t=>tiposOrdenados().find(x=>normalizar(x.nome)===t)?.id;
+  const hints=[['gabarito','gabarito'],['prova','prova'],['avaliacao','prova'],['exercicio','atividade'],['atividade','atividade'],['trabalho','trabalho'],['aula','aula']];
+  for(const [hint,type] of hints)if(name.includes(hint)&&byName(type))return byName(type);
+  if(/\.(pptx?|odp)$/i.test(title))return byName('aula')||'';
+  if(/\.(docx?|pdf|xlsx?|odt|txt)$/i.test(title))return byName('material de estudo')||'';
+  return guessTypeIdFromLinks([{titulo:title,link}]);
+}
+function batchRow(title,file,link){
+  const disc=batchEl('batchDisc').value;
+  return {id:uid('batch'),title,file,link,theme:suggestThemeIdForText(title+' '+(link||''),disc),newTheme:'',type:batchType(file?file.name:title,link),error:''};
+}
+function addBatchFiles(files){
+  if(batchBusy)return;
+  const rejected=[];
+  for(const file of Array.from(files||[])){
+    if(!file.size||file.size>10*1024*1024){rejected.push(file.name);continue;}
+    if(batchItems.some(x=>x.file&&x.file.name===file.name&&x.file.size===file.size&&x.file.lastModified===file.lastModified))continue;
+    batchItems.push(batchRow(file.name.replace(/\.[^.]+$/,''),file,''));
+  }
+  batchEl('batchStatus').textContent=rejected.length?'Arquivos vazios ou acima de 10 MB: '+rejected.join(', '):'';
+  renderBatchRows();
+}
+function addBatchLinks(){
+  if(batchBusy)return;
+  const links=uniqueLinksFromText(batchEl('batchLinks').value);
+  for(const link of links){
+    if(linkAlreadyExists(link)||batchItems.some(x=>x.link===link))continue;
+    batchItems.push(batchRow(guessTitleForContext(link,batchEl('batchDisc').value,''),null,link));
+  }
+  batchEl('batchLinks').value='';
+  renderBatchRows();
+}
+function changeBatchDisc(){
+  if(batchBusy)return;
+  for(const item of batchItems){
+    item.theme=suggestThemeIdForText(item.title+' '+item.link,batchEl('batchDisc').value);
+    item.newTheme='';
+  }
+  renderBatchRows();
+}
+function renderBatchRows(){
+  const disc=batchEl('batchDisc').value;
+  const themes=temasDaDisc(disc);
+  const el=batchEl('batchRows');
+  el.innerHTML=batchItems.map((item,i)=>`<div style="border:1px solid var(--border);border-radius:12px;padding:12px;margin:8px 0">
+    <div style="display:flex;align-items:center;gap:8px"><input class="form-input" aria-label="Título do material ${i+1}" data-batch-title="${i}" value="${escH(item.title)}"><button class="btn btn-outline" data-batch-remove="${i}" aria-label="Remover material">×</button></div>
+    <div class="cat-note">${escH(item.file?item.file.name:item.link)}</div>
+    <div class="form-row" style="margin-top:8px">
+      <div><label class="form-label" for="batchTheme${i}">Tema</label><select class="form-input" id="batchTheme${i}" data-batch-theme="${i}"><option value="">Sem tema</option>${themes.map(t=>`<option value="${escH(t.id)}" ${item.theme===t.id?'selected':''}>${escH(t.nome)}</option>`).join('')}<option value="__new__" ${item.theme==='__new__'?'selected':''}>+ Criar novo tema</option></select>
+      <input class="form-input" data-batch-new="${i}" aria-label="Novo tema" placeholder="Nome do novo tema" value="${escH(item.newTheme)}" style="margin-top:6px;display:${item.theme==='__new__'?'':'none'}"></div>
+      <div><label class="form-label" for="batchType${i}">Tipo</label><select class="form-input" id="batchType${i}" data-batch-type="${i}">${tiposOrdenados().map(t=>`<option value="${escH(t.id)}" ${item.type===t.id?'selected':''}>${escH(t.nome)}</option>`).join('')}</select></div>
+    </div>${item.error?`<p role="alert" style="color:var(--red)">${escH(item.error)}</p>`:''}</div>`).join('');
+  el.querySelectorAll('[data-batch-title]').forEach(e=>e.oninput=()=>batchItems[e.dataset.batchTitle].title=e.value);
+  el.querySelectorAll('[data-batch-type]').forEach(e=>{batchItems[e.dataset.batchType].type=e.value;e.onchange=()=>batchItems[e.dataset.batchType].type=e.value;});
+  el.querySelectorAll('[data-batch-theme]').forEach(e=>e.onchange=()=>{batchItems[e.dataset.batchTheme].theme=e.value;renderBatchRows();});
+  el.querySelectorAll('[data-batch-new]').forEach(e=>e.oninput=()=>batchItems[e.dataset.batchNew].newTheme=e.value);
+  el.querySelectorAll('[data-batch-remove]').forEach(e=>e.onclick=()=>{batchItems.splice(Number(e.dataset.batchRemove),1);renderBatchRows();});
+  batchEl('batchSave').disabled=batchBusy||!batchItems.length&&!batchEl('batchLinks').value.trim();
+  if(!batchItems.length)el.innerHTML='<p class="cat-note">Adicione arquivos ou links para começar.</p>';
+}
+function generateBatchToken(){
+  if(batchEl('batchToken').value&&!confirm('Gerar outra chave? Será necessário atualizá-la no Apps Script.'))return;
+  batchEl('batchToken').value=Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('');
+  batchEl('batchConnection').textContent='Chave gerada. Copie para a propriedade UPLOAD_TOKEN no Apps Script.';
+}
+async function copyBatchToken(){
+  const input=batchEl('batchToken');
+  if(!input.value)return;
+  try{await navigator.clipboard.writeText(input.value);batchEl('batchConnection').textContent='Chave copiada.';}
+  catch{input.type='text';input.select();batchEl('batchConnection').textContent='Copie a chave selecionada.';}
+}
+function batchConnection(){
+  const url=batchEl('batchUrl').value.trim(),token=batchEl('batchToken').value.trim();
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)||token.length<24)throw Error('Informe a URL /exec e a chave de envio configurada no Apps Script.');
+  return {url,token};
+}
+async function batchRequest(connection,data){
+  const response=await fetch(connection.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...data,token:connection.token})});
+  if(!response.ok)throw Error('Não foi possível confirmar o envio ao Drive.');
+  const result=await response.json();
+  if(!result.ok)throw Error(result.error||'O Drive não confirmou a operação.');
+  return result;
+}
+async function testBatchConnection(){
+  const status=batchEl('batchConnection');
+  status.textContent='Testando…';
+  try{
+    const connection=batchConnection();
+    const result=await batchRequest(connection,{action:'test'});
+    localStorage.setItem(BATCH_URL_KEY,connection.url);
+    localStorage.setItem(BATCH_TOKEN_KEY,connection.token);
+    status.textContent='Conectado: '+result.folder;
+  }catch(err){status.textContent='Falha: '+err.message;}
+}
+function readBatchFile(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onerror=()=>reject(Error('Não foi possível ler o arquivo.'));
+    reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+    reader.readAsDataURL(file);
+  });
+}
+function registerBatchItem(item,discipline,link){
+  if(linkAlreadyExists(link))return false;
+  const before=JSON.stringify(D);
+  try{
+    const temaId=item.theme==='__new__'?findOrCreateTemaByName(item.newTheme.trim(),discipline):item.theme;
+    const now=isoNow(), origem=item.file?'Google Drive':detectarOrigem(link);
+    const material={id:uid('mat'),titulo:item.title.trim(),link,origem,links:[{id:uid('lnk'),titulo:item.file?item.file.name:'',link,origem,ordem:1}],disciplinaId:discipline,temaId:temaId||'',tipoId:item.type,createdAt:now,updatedAt:now,descricao:'',internalNotes:'',statusMaterial:'revisar',readiness:'rascunho',reviewTags:[ensureReviewTag('Revisar cadastro')],checklist:{},ordem:nextOrderFor(discipline,temaId||'',item.type),fixado:false,hiddenProfessor:false,archived:false,archivedAt:''};
+    D.materiais.push(material);
+    salvar();
+    lastMaterialDefaults={disciplinaId:discipline,temaId:temaId||'',tipoId:item.type};
+    return true;
+  }catch(error){D=JSON.parse(before);throw error;}
+}
+function setBatchBusy(busy){
+  batchBusy=busy;
+  batchEl('batchUploadOverlay').querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=busy);
+  batchEl('batchDrop').style.pointerEvents=busy?'none':'';
+  if(!busy)renderBatchRows();
+}
+async function saveBatch(){
+  if(batchBusy)return;
+  if(batchEl('batchLinks').value.trim())addBatchLinks();
+  if(!batchItems.length)return;
+  const discipline=batchEl('batchDisc').value;
+  const status=batchEl('batchStatus');
+  if(batchItems.some(item=>!item.title.trim()||!item.type||(item.theme==='__new__'&&!item.newTheme.trim()))){status.textContent='Complete o título, o tipo e os nomes dos novos temas.';return;}
+  let connection;
+  try{if(batchItems.some(item=>item.file&&!item.link))connection=batchConnection();}catch(err){batchEl('batchConfig').open=true;status.textContent=err.message;return;}
+  setBatchBusy(true);
+  let created=0,duplicates=0,failed=0;
+  try{
+    for(const item of [...batchItems]){
+      status.textContent='Salvando '+item.title+'…';
+      item.error='';
+      try{
+        if(item.file&&!item.link){
+          const data=await readBatchFile(item.file);
+          const result=await batchRequest(connection,{
+            action:'upload',
+            name:item.file.name,
+            mime:item.file.type,
+            base64:data,
+            course:D.nomeCurso||'SENAI',
+            discipline:labelDisc(discipline),
+            general:discipline===GERAL_ID,
+            modality:discipline===GERAL_ID?'':modalidadeDisciplina(getDisc(discipline)),
+            theme:item.theme==='__new__'?item.newTheme.trim():labelTema(item.theme),
+            materialType:labelTipo(item.type),
+            title:item.title.trim()
+          });
+          if(!/^https:\/\/drive\.google\.com\//.test(result.url))throw Error('O Drive não retornou um link válido.');
+          item.link=result.url;
+        }
+        if(registerBatchItem(item,discipline,item.link))created++;else duplicates++;
+        batchItems=batchItems.filter(x=>x!==item);
+      }catch(err){item.error=err.message;failed++;}
+    }
+    if(currentAdminDiscId){renderAdminDiscSelectors();renderAdminDisc();}else renderAdminHome();
+    if(document.getElementById('tabPlanejamento').style.display!=='none')renderPlanTab();
+    status.textContent=created+' cadastrado(s), '+duplicates+' já existente(s), '+failed+' com erro. Os itens com erro podem ser reenviados.';
+  }finally{setBatchBusy(false);}
+}
 
 // INIT
 // ════════════════════════════════════════════════════════
