@@ -1197,7 +1197,7 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
     <div class="modal-head"><h2>Adicionar materiais</h2><button class="close-btn" id="batchClose" onclick="closeBatchUpload()" aria-label="Fechar">×</button></div>
     <div class="modal-body">
       <div class="form-group">
-        <label class="form-label" for="batchDisc">Disciplina / Área</label>
+        <label class="form-label" for="batchDisc">Disciplina do lote</label>
         <select class="form-input" id="batchDisc" onchange="changeBatchDisc()"></select>
       </div>
       <div id="batchDrop" tabindex="0" role="button" aria-label="Selecionar arquivos" style="border:2px dashed var(--border);border-radius:14px;padding:24px;text-align:center;cursor:pointer;margin:10px 0" onclick="batchFileInput.click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();batchFileInput.click()}" ondragover="event.preventDefault();this.style.borderColor='var(--accent)'" ondragleave="this.style.borderColor=''" ondrop="event.preventDefault();this.style.borderColor='';addBatchFiles(event.dataTransfer.files)">
@@ -1208,7 +1208,21 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
         <label class="form-label" for="batchLinks">Links compartilháveis (opcional)</label>
         <div style="display:flex;gap:8px"><textarea class="form-input" id="batchLinks" rows="2" placeholder="Cole um link por linha"></textarea><button class="btn btn-outline" type="button" onclick="addBatchLinks()">Adicionar links</button></div>
       </div>
-      <p class="cat-note">O Drive cria as pastas por curso, modalidade, disciplina, tipo e tema. Materiais gerais têm uma pasta própria.</p><div id="batchRows"></div>
+      <p class="cat-note">O Drive cria as pastas por curso, modalidade, disciplina, tipo e tema. Materiais gerais têm uma pasta própria.</p><div id="batchBulk" hidden style="position:sticky;top:0;z-index:3;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;margin:12px 0">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="batchAll" onchange="selectBatchItems(this.checked?'all':'none')"> Selecionar todos</label>
+          <button class="btn btn-outline" type="button" onclick="selectBatchItems('no-theme')">Selecionar sem tema</button><button class="btn btn-outline" type="button" onclick="selectBatchItems('no-disc')">Sem disciplina</button>
+          <strong id="batchCount" role="status" style="font-size:12px"></strong>
+        </div>
+        <div class="form-group" style="margin-top:10px"><label class="form-label" for="batchBulkDisc">Disciplina dos selecionados</label><select class="form-input" id="batchBulkDisc" onchange="updateBatchBulkThemes()"></select></div><div class="form-row" style="margin-top:10px">
+          <div><label class="form-label" for="batchBulkTheme">Tema dos selecionados</label><select class="form-input" id="batchBulkTheme" onchange="batchEl('batchBulkNewTheme').hidden=this.value!=='__new__'"></select>
+            <input class="form-input" id="batchBulkNewTheme" placeholder="Nome do novo tema" aria-label="Nome do novo tema para os selecionados" hidden style="margin-top:6px"></div>
+          <div><label class="form-label" for="batchBulkType">Tipo dos selecionados</label><select class="form-input" id="batchBulkType"></select></div>
+        </div>
+        <button class="btn btn-primary" type="button" id="batchApply" onclick="applyBatchClassification()">Aplicar aos selecionados</button>
+        <p class="cat-note" style="margin:7px 0 0">Aplique apenas os campos que quiser alterar. Para aplicar um tema a vários itens, escolha uma disciplina comum.</p>
+      </div>
+      <div id="batchRows"></div>
       <details id="batchConfig" style="margin-top:14px">
         <summary style="cursor:pointer">Configurar integração com o Drive</summary>
         <div class="form-group" style="margin-top:12px"><label class="form-label" for="batchUrl">URL do Apps Script de envio</label><input id="batchUrl" class="form-input" type="url" oninput="saveBatchConnectionDraft()" placeholder="https://script.google.com/macros/s/.../exec"></div>
@@ -1216,8 +1230,8 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
         <button class="btn btn-outline" type="button" onclick="testBatchConnection()">Testar e salvar conexão</button>
         <span id="batchConnection" role="status" class="cat-note"></span>
       </details>
-      <p id="batchStatus" role="status" aria-live="polite" class="cat-note"></p>
-    </div>
+      </div>
+    <p id="batchStatus" role="status" aria-live="polite" class="cat-note" style="margin:0;padding:8px 24px"></p>
     <div class="modal-foot"><button class="btn btn-outline" onclick="closeBatchUpload()">Fechar</button><button class="btn btn-primary" id="batchSave" onclick="saveBatch()">Salvar materiais</button></div>
   </div>
 </div>
@@ -1542,342 +1556,2525 @@ function colorAlpha(hex, alpha=.12){
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
-// Fonte oficial: DISCIPLINAS.xlsx
-const CURSO_DISCIPLINAS = [
-  { id:'disc_comunicacao', nome:"Fundamentos da Comunicação e Informação", modalidade:'ead' },
-  { id:'disc_relacoes', nome:"Relações Socioprofissionais, Cidadania e Ética", modalidade:'ead' },
-  { id:'disc_sst', nome:"Saúde e Segurança do Trabalho", modalidade:'ead' },
-  { id:'disc_planejamento', nome:"Planejamento e Organização do Trabalho", modalidade:'ead' },
-  { id:'disc_raciocinio', nome:"Raciocínio Lógico e Análise de Dados", modalidade:'ead' },
-  { id:'disc_digital', nome:"Transformação digital no setor industrial", modalidade:'ead' },
-  { id:'disc_praticas', nome:"Práticas Inovadoras", modalidade:'presencial' },
-  { id:'disc_eletromecanica', nome:"Fundamentos da Eletromecânica", modalidade:'presencial' },
-  { id:'disc_tecnologia', nome:"Tecnologia do Plástico", modalidade:'presencial' },
-  { id:'disc_processos', nome:"Processos de Transformação de Termoplásticos e Acabamento", modalidade:'presencial' },
-  { id:'disc_qualidade', nome:"Gestão da Qualidade", modalidade:'presencial' },
-  { id:'disc_ensaios', nome:"Ensaios", modalidade:'presencial' },
-  { id:'disc_pratica_profissional', nome:"Prática Profissional na Empresa", modalidade:'presencial' }
+// Plano de curso: DISCIPLINAS.xlsx (GERAL e seis abas de conteúdo).
+const CURSO_PLANO = [
+  {
+    "id": "disc_comunicacao",
+    "name": "Fundamentos da Comunicação e Informação",
+    "mode": "ead",
+    "hours": 15,
+    "sheet": "",
+    "aliases": [
+      "comunicação e informação"
+    ],
+    "topics": []
+  },
+  {
+    "id": "disc_relacoes",
+    "name": "Relações Socioprofissionais, Cidadania e Ética",
+    "mode": "ead",
+    "hours": 18.75,
+    "sheet": "",
+    "aliases": [
+      "relações socioprofissionais"
+    ],
+    "topics": []
+  },
+  {
+    "id": "disc_sst",
+    "name": "Saúde e Segurança do Trabalho",
+    "mode": "ead",
+    "hours": 18.75,
+    "sheet": "",
+    "aliases": [
+      "sst",
+      "segtrab",
+      "saúde e segtrab",
+      "saúde e segurança"
+    ],
+    "topics": []
+  },
+  {
+    "id": "disc_planejamento",
+    "name": "Planejamento e Organização do Trabalho",
+    "mode": "ead",
+    "hours": 18.75,
+    "sheet": "",
+    "aliases": [
+      "planejamento e organização"
+    ],
+    "topics": []
+  },
+  {
+    "id": "disc_raciocinio",
+    "name": "Raciocínio Lógico e Análise de Dados",
+    "mode": "ead",
+    "hours": 18.75,
+    "sheet": "",
+    "aliases": [
+      "raciocínio lógico"
+    ],
+    "topics": []
+  },
+  {
+    "id": "disc_digital",
+    "name": "Transformação digital no setor industrial",
+    "mode": "ead",
+    "hours": 18.75,
+    "sheet": "",
+    "aliases": [
+      "transformação digital"
+    ],
+    "topics": []
+  },
+  {
+    "id": "disc_praticas",
+    "name": "Práticas Inovadoras",
+    "mode": "presencial",
+    "hours": 37.5,
+    "sheet": "PRATIC_INOV",
+    "aliases": [
+      "pratic inov",
+      "práticas inovadoras",
+      "inovação"
+    ],
+    "topics": [
+      {
+        "name": "Conceito de inovação: Diferença entre a inovação e invenção; Integração: mercado, negócio e equipe",
+        "group": "",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Análise do mercado",
+        "group": "",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Necessidades e demandas do cliente",
+        "group": "",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Atendimento ao mercado",
+        "group": "",
+        "header": false,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Mercado consumidor",
+        "group": "",
+        "header": false,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Tipos de inovação",
+        "group": "",
+        "header": false,
+        "lesson": "4",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Linha do tempo da inovação",
+        "group": "",
+        "header": false,
+        "lesson": "4",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ferramentas de inovação: mapa da empatia, brainstorming, benchmarking",
+        "group": "",
+        "header": false,
+        "lesson": "5",
+        "modules": "",
+        "aliases": [
+          "mapa de empatia",
+          "mapa da empatia",
+          "brainstorming",
+          "benchmarking"
+        ]
+      },
+      {
+        "name": "Ferramentas de melhorias de processo: fluxograma, matriz de alinhamento",
+        "group": "",
+        "header": false,
+        "lesson": "6",
+        "modules": "",
+        "aliases": [
+          "fluxograma",
+          "matriz de alinhamento"
+        ]
+      },
+      {
+        "name": "Ferramentas de análise de mercado: matriz SWOT (FOFA) e Canvas (proposta de valor e perfil do cliente)",
+        "group": "",
+        "header": false,
+        "lesson": "7",
+        "modules": "",
+        "aliases": [
+          "SWOT",
+          "FOFA",
+          "Canvas",
+          "business model canvas",
+          "proposta de valor"
+        ]
+      },
+      {
+        "name": "Cases de empreendedores",
+        "group": "",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": []
+      }
+    ]
+  },
+  {
+    "id": "disc_eletromecanica",
+    "name": "Fundamentos da Eletromecânica",
+    "mode": "presencial",
+    "hours": 101.25,
+    "sheet": "ELETROMEC",
+    "aliases": [
+      "eletromec",
+      "eletro mecânica",
+      "eletromecânica",
+      "eletro"
+    ],
+    "topics": [
+      {
+        "name": "Desenho Técnico",
+        "group": "",
+        "header": true,
+        "lesson": "1",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Folha de Desenho – Leiaute e Dimensões",
+        "group": "Desenho Técnico",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": [
+          "folha de desenho",
+          "formato de papel",
+          "legenda do desenho"
+        ]
+      },
+      {
+        "name": "Aplicação de linhas em desenhos",
+        "group": "Desenho Técnico",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": [
+          "tipos de linhas",
+          "linhas de desenho",
+          "linha tracejada",
+          "linha de centro",
+          "identificação de linhas"
+        ]
+      },
+      {
+        "name": "Princípios gerais de representação em desenho técnico",
+        "group": "Desenho Técnico",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Emprego de escalas",
+        "group": "Desenho Técnico",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": [
+          "escala",
+          "escalas",
+          "escala natural",
+          "escala de redução",
+          "escala de ampliação"
+        ]
+      },
+      {
+        "name": "Tolerâncias gerais",
+        "group": "Desenho Técnico",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Tolerâncias geométricas",
+        "group": "Desenho Técnico",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Sistema de tolerâncias e ajustes",
+        "group": "Desenho Técnico",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": [
+          "ajustes e tolerâncias",
+          "ajustes mecânicos"
+        ]
+      },
+      {
+        "name": "Cotagem em Desenho Técnico",
+        "group": "Desenho Técnico",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": [
+          "cotagem",
+          "cotas",
+          "dimensionamento de desenho"
+        ]
+      },
+      {
+        "name": "Metrologia",
+        "group": "",
+        "header": true,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Sistemas de Unidades de Medidas Métrico e Inglês",
+        "group": "Metrologia",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": [
+          "sistema métrico",
+          "sistema inglês",
+          "unidades de medida",
+          "sistema internacional de unidades"
+        ]
+      },
+      {
+        "name": "Conversão de Unidades de Medidas",
+        "group": "Metrologia",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": [
+          "conversão de unidades",
+          "conversao de medidas",
+          "conversão mm polegadas"
+        ]
+      },
+      {
+        "name": "Régua graduada",
+        "group": "Metrologia",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": [
+          "régua",
+          "regua milimetrada"
+        ]
+      },
+      {
+        "name": "Paquímetro",
+        "group": "Metrologia",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": [
+          "paquímetros",
+          "paquimetria",
+          "paquímetro digital"
+        ]
+      },
+      {
+        "name": "Micrômetro",
+        "group": "Metrologia",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": [
+          "micrômetros",
+          "micrômetro externo"
+        ]
+      },
+      {
+        "name": "Goniômetro",
+        "group": "Metrologia",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Relógio comparador",
+        "group": "Metrologia",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ferramentas manuais",
+        "group": "",
+        "header": true,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Chaves",
+        "group": "Ferramentas manuais",
+        "header": false,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Alicates",
+        "group": "Ferramentas manuais",
+        "header": false,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Dispositivos de fixação",
+        "group": "Ferramentas manuais",
+        "header": false,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Elementos de máquinas",
+        "group": "",
+        "header": true,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Elementos de fixação",
+        "group": "Elementos de máquinas",
+        "header": false,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Elementos de transmissão",
+        "group": "Elementos de máquinas",
+        "header": false,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "group": "",
+        "header": true,
+        "lesson": "4",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Carga elétrica",
+        "group": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "header": false,
+        "lesson": "4",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Campo elétrico",
+        "group": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "header": false,
+        "lesson": "4",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Lei Coulomb",
+        "group": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "header": false,
+        "lesson": "4",
+        "modules": "",
+        "aliases": [
+          "lei de Coulomb"
+        ]
+      },
+      {
+        "name": "Força elétrica",
+        "group": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "header": false,
+        "lesson": "4",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Corrente elétrica",
+        "group": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "header": false,
+        "lesson": "5",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Potencial elétrico",
+        "group": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "header": false,
+        "lesson": "5",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Diferença de potencial",
+        "group": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "header": false,
+        "lesson": "5",
+        "modules": "",
+        "aliases": [
+          "DDP",
+          "tensão elétrica"
+        ]
+      },
+      {
+        "name": "Potência elétrica",
+        "group": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "header": false,
+        "lesson": "5",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Energia elétrica",
+        "group": "Fundamentos de Eletrostática e Eletrodinâmica",
+        "header": false,
+        "lesson": "6",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Instrumentos de medição",
+        "group": "",
+        "header": true,
+        "lesson": "6",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Multímetro",
+        "group": "Instrumentos de medição",
+        "header": false,
+        "lesson": "6",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Voltímetro",
+        "group": "Instrumentos de medição",
+        "header": false,
+        "lesson": "6",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ohmímetro",
+        "group": "Instrumentos de medição",
+        "header": false,
+        "lesson": "6",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Alicate amperímetro",
+        "group": "Instrumentos de medição",
+        "header": false,
+        "lesson": "6",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Propriedade dos materiais",
+        "group": "",
+        "header": true,
+        "lesson": "7",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Resistência",
+        "group": "Propriedade dos materiais",
+        "header": false,
+        "lesson": "7",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Resistividade",
+        "group": "Propriedade dos materiais",
+        "header": false,
+        "lesson": "7",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Condutância",
+        "group": "Propriedade dos materiais",
+        "header": false,
+        "lesson": "7",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Coeficiente de temperatura",
+        "group": "Propriedade dos materiais",
+        "header": false,
+        "lesson": "7",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Tipos de circuitos elétricos",
+        "group": "",
+        "header": true,
+        "lesson": "8",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Representação gráfica",
+        "group": "Tipos de circuitos elétricos",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Simbologia básica",
+        "group": "Tipos de circuitos elétricos",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Principais elementos",
+        "group": "Tipos de circuitos elétricos",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Circuito elétrico fechado",
+        "group": "Tipos de circuitos elétricos",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Circuito elétrico aberto",
+        "group": "Tipos de circuitos elétricos",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Curto-circuito",
+        "group": "Tipos de circuitos elétricos",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Análise de circuitos em corrente contínua",
+        "group": "",
+        "header": true,
+        "lesson": "9",
+        "modules": "",
+        "aliases": [
+          "corrente CC",
+          "corrente DC",
+          "CC",
+          "DC"
+        ]
+      },
+      {
+        "name": "Associação de resistências em série, paralelo e mista",
+        "group": "Análise de circuitos em corrente contínua",
+        "header": false,
+        "lesson": "10",
+        "modules": "",
+        "aliases": [
+          "associação de resistores",
+          "resistores em série",
+          "resistores em paralelo",
+          "circuito misto"
+        ]
+      },
+      {
+        "name": "Primeira e segunda leis de Ohm",
+        "group": "Análise de circuitos em corrente contínua",
+        "header": false,
+        "lesson": "11",
+        "modules": "",
+        "aliases": [
+          "lei de Ohm",
+          "leis de Ohm"
+        ]
+      },
+      {
+        "name": "Primeira e segunda leis de Kirchhoff",
+        "group": "Análise de circuitos em corrente contínua",
+        "header": false,
+        "lesson": "12",
+        "modules": "",
+        "aliases": [
+          "lei de Kirchhoff",
+          "leis de Kirchhoff",
+          "LKC",
+          "LKT"
+        ]
+      },
+      {
+        "name": "Corrente alternada",
+        "group": "",
+        "header": true,
+        "lesson": "13",
+        "modules": "",
+        "aliases": [
+          "corrente AC",
+          "corrente CA",
+          "CA",
+          "AC"
+        ]
+      },
+      {
+        "name": "Potência elétrica em CA",
+        "group": "Corrente alternada",
+        "header": false,
+        "lesson": "13",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Correção de fator de potência",
+        "group": "Corrente alternada",
+        "header": false,
+        "lesson": "14",
+        "modules": "",
+        "aliases": [
+          "fator de potência"
+        ]
+      },
+      {
+        "name": "Sistema elétrico trifásico",
+        "group": "Corrente alternada",
+        "header": false,
+        "lesson": "15",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "group": "",
+        "header": true,
+        "lesson": "16",
+        "modules": "",
+        "aliases": [
+          "motor de indução trifásico",
+          "motor trifásico",
+          "MIT"
+        ]
+      },
+      {
+        "name": "Fusíveis",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Disjuntores",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Relé térmico",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Disjuntor motor",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Seccionadora",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Botoeiras com e sem retenção",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Chave fim-de-curso",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": [
+          "fim de curso",
+          "chave limitadora"
+        ]
+      },
+      {
+        "name": "Sinaleiras luminosas e sonoras",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "17",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Relé",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "17",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Contator",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "17",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Temporizadores",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "17",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Relé de falta de fase",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "17",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Relé de sequência de fase",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "17",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Sensores industriais (indutivo e capacitivo)",
+        "group": "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
+        "header": false,
+        "lesson": "17",
+        "modules": "",
+        "aliases": [
+          "sensor indutivo",
+          "sensor capacitivo",
+          "sensores indutivos",
+          "sensores capacitivos"
+        ]
+      },
+      {
+        "name": "Acionamentos",
+        "group": "",
+        "header": true,
+        "lesson": "18",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Diagramas funcionais",
+        "group": "Acionamentos",
+        "header": false,
+        "lesson": "18",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Simbologias",
+        "group": "Acionamentos",
+        "header": false,
+        "lesson": "18",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Lógica de contatos elétricos",
+        "group": "Acionamentos",
+        "header": false,
+        "lesson": "18",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Elaboração de diagramas e montagem de circuitos pertinentes a área industrial",
+        "group": "Acionamentos",
+        "header": false,
+        "lesson": "18",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Partida direta de MIT sem reversão",
+        "group": "Acionamentos",
+        "header": false,
+        "lesson": "19",
+        "modules": "",
+        "aliases": [
+          "partida direta sem reversão"
+        ]
+      },
+      {
+        "name": "Partida direta de MIT com reversão",
+        "group": "Acionamentos",
+        "header": false,
+        "lesson": "19",
+        "modules": "",
+        "aliases": [
+          "partida direta com reversão",
+          "partida reversora"
+        ]
+      },
+      {
+        "name": "Partida direta de MIT em sequência",
+        "group": "Acionamentos",
+        "header": false,
+        "lesson": "19",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Partida de MIT através de Soft Starter",
+        "group": "Acionamentos",
+        "header": false,
+        "lesson": "19",
+        "modules": "",
+        "aliases": [
+          "soft starter",
+          "softstarter"
+        ]
+      },
+      {
+        "name": "Acionamento de MIT por inversor de frequência (escalar e vetorial)",
+        "group": "Acionamentos",
+        "header": false,
+        "lesson": "19",
+        "modules": "",
+        "aliases": [
+          "inversor de frequência",
+          "inversor escalar",
+          "inversor vetorial"
+        ]
+      },
+      {
+        "name": "Dispositivos de segurança em máquinas e processos industriais",
+        "group": "",
+        "header": true,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Relé de segurança",
+        "group": "Dispositivos de segurança em máquinas e processos industriais",
+        "header": false,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Cortina de luz",
+        "group": "Dispositivos de segurança em máquinas e processos industriais",
+        "header": false,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Chaves de intertravamentos",
+        "group": "Dispositivos de segurança em máquinas e processos industriais",
+        "header": false,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Relé de movimento zero",
+        "group": "Dispositivos de segurança em máquinas e processos industriais",
+        "header": false,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Botoeiras de esforço zero",
+        "group": "Dispositivos de segurança em máquinas e processos industriais",
+        "header": false,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Pedal de segurança",
+        "group": "Dispositivos de segurança em máquinas e processos industriais",
+        "header": false,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Relé de sincronismo bimanual",
+        "group": "Dispositivos de segurança em máquinas e processos industriais",
+        "header": false,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Fundamentos da Eletrohidropneumática",
+        "group": "",
+        "header": true,
+        "lesson": "21",
+        "modules": "",
+        "aliases": [
+          "eletrohidropneumática",
+          "eletro hidro pneumática"
+        ]
+      },
+      {
+        "name": "Características do ar comprimido",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "21",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Produção e preparação do ar comprimido",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "21",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Compressores",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "21",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Reservatórios",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "21",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Secadores de Ar comprimido",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "21",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Distribuição de ar comprimido",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "22",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Elementos pneumáticos de trabalho",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "22",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Atuadores pneumáticos",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "22",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Método de cascata elétrica",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "23",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Diagrama trajeto-passo",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "23",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Válvulas pneumáticas",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "23",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Circuitos Eletropneumáticos",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "24",
+        "modules": "",
+        "aliases": [
+          "eletropneumática",
+          "circuito eletropneumático"
+        ]
+      },
+      {
+        "name": "Tecnologia de vácuo",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "24",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Geração de energia hidráulica (a partir do óleo)",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "25",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Princípios Físicos",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "25",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Bombas",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "25",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Elementos hidráulicos de trabalho",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "26",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Válvulas hidráulicas",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "26",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Circuitos eletro-hidráulicos",
+        "group": "Fundamentos da Eletrohidropneumática",
+        "header": false,
+        "lesson": "26",
+        "modules": "",
+        "aliases": [
+          "eletrohidráulica",
+          "circuito eletro hidráulico"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "disc_tecnologia",
+    "name": "Tecnologia do Plástico",
+    "mode": "presencial",
+    "hours": 101.25,
+    "sheet": "PLASTICOS",
+    "aliases": [
+      "tecnologia dos plásticos",
+      "tecnologia de plásticos",
+      "tecnologia plásticos",
+      "tecnologia plastico",
+      "polímeros"
+    ],
+    "topics": [
+      {
+        "name": "Histórico dos plásticos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "O mercado dos plásticos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Fontes de matérias primas",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Obtenção dos termoplásticos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Monômero",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "3",
+        "aliases": []
+      },
+      {
+        "name": "Polímero",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "3",
+        "aliases": []
+      },
+      {
+        "name": "Polimerização e copolimerização",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "3",
+        "aliases": [
+          "polimerização",
+          "copolimerização",
+          "reação de polimerização"
+        ]
+      },
+      {
+        "name": "Homopolímeros e copolímeros",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "3",
+        "aliases": [
+          "homopolímero",
+          "copolímero"
+        ]
+      },
+      {
+        "name": "Peso molecular",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Densidade dos materiais",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Classificação dos termoplásticos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Termoplásticos e termofixos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": [
+          "termofixos",
+          "termorrígidos",
+          "termoplástico termofixo"
+        ]
+      },
+      {
+        "name": "Amorfo e cristalino",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Propriedades",
+        "group": "",
+        "header": true,
+        "lesson": "",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Químicas",
+        "group": "Propriedades",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Óticas",
+        "group": "Propriedades",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Mecânicas",
+        "group": "Propriedades",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Térmicas",
+        "group": "Propriedades",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Elétricas",
+        "group": "Propriedades",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Folha de dados das matérias primas (Data-sheet)",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": [
+          "datasheet",
+          "data sheet",
+          "ficha técnica de matéria prima"
+        ]
+      },
+      {
+        "name": "Materiais termoplásticos e aplicações: PP, PE, ABS, PS, PA, PC, EVOH, PVDC",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "6",
+        "aliases": [
+          "PP",
+          "PE",
+          "ABS",
+          "PS",
+          "PA",
+          "PC",
+          "EVOH",
+          "PVDC",
+          "polipropileno",
+          "polietileno",
+          "policarbonato",
+          "poliestireno",
+          "poliamida"
+        ]
+      },
+      {
+        "name": "Identificação dos materiais",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "3",
+        "aliases": []
+      },
+      {
+        "name": "Características dos termoplásticos na combustão",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Plásticos de massa, engenharia e alta performance",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": [
+          "plástico de engenharia",
+          "plástico de alta performance"
+        ]
+      },
+      {
+        "name": "Plásticos biodegradáveis",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Reaproveitamento/reciclagem de termoplásticos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "3",
+        "aliases": [
+          "reciclagem de plásticos",
+          "reaproveitamento de plásticos"
+        ]
+      },
+      {
+        "name": "Impactos ambientais provocados pelo descarte inadequado de materiais plásticos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Símbolos de reciclagem",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Técnicas de reciclagem",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Reutilização de materiais termoplásticos no mesmo processo",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Aditivos",
+        "group": "",
+        "header": true,
+        "lesson": "",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Definição dos aditivos",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Tipos de aditivos e suas funções",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "1",
+        "aliases": []
+      },
+      {
+        "name": "Masterbatches",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": [
+          "masterbatch",
+          "master batch"
+        ]
+      },
+      {
+        "name": "Cargas de reforço",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Lubrificantes",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Estabilizantes",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Antichama",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Expansores",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Absorvedores U.V",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Cargas inertes e de reforço",
+        "group": "Aditivos",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Higroscopia nos termoplásticos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": [
+          "higroscopicidade",
+          "absorção de umidade"
+        ]
+      },
+      {
+        "name": "Processamento - preparo do material: Uso de funis secadores, estufas de bandeja e desumidificadores",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": [
+          "secagem de polímeros",
+          "funil secador",
+          "estufa de bandeja",
+          "desumidificador"
+        ]
+      },
+      {
+        "name": "Problemas relacionados a presença de umidade durante o processamento",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Degradação nos termoplásticos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Tempo de residência",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Contaminação em materiais plásticos",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Contração",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      },
+      {
+        "name": "Fatores que influenciam a contração",
+        "group": "",
+        "header": false,
+        "lesson": "",
+        "modules": "2",
+        "aliases": []
+      }
+    ]
+  },
+  {
+    "id": "disc_processos",
+    "name": "Processos de Transformação de Termoplásticos e Acabamento",
+    "mode": "presencial",
+    "hours": 101.25,
+    "sheet": "PROCESSOS",
+    "aliases": [
+      "processos de transformação",
+      "processos termoplásticos",
+      "processos"
+    ],
+    "topics": [
+      {
+        "name": "Sopradoras",
+        "group": "",
+        "header": true,
+        "lesson": "13",
+        "modules": "",
+        "aliases": [
+          "máquina sopradora",
+          "sopradora"
+        ]
+      },
+      {
+        "name": "Descrição e funcionamento da máquina sopradora",
+        "group": "Sopradoras",
+        "header": false,
+        "lesson": "13",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Características",
+        "group": "Sopradoras",
+        "header": false,
+        "lesson": "14",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Moldagem por sopro",
+        "group": "Sopradoras",
+        "header": false,
+        "lesson": "15",
+        "modules": "",
+        "aliases": [
+          "moldagem sopro",
+          "processo de sopro"
+        ]
+      },
+      {
+        "name": "Molde de sopro",
+        "group": "Sopradoras",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Programador de parison",
+        "group": "Sopradoras",
+        "header": false,
+        "lesson": "17",
+        "modules": "",
+        "aliases": [
+          "parison",
+          "programação de parison"
+        ]
+      },
+      {
+        "name": "Riscos, procedimentos e dispositivos de segurança na operação de máquinas sopradoras",
+        "group": "Sopradoras",
+        "header": false,
+        "lesson": "18",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Extrusoras",
+        "group": "",
+        "header": true,
+        "lesson": "",
+        "modules": "",
+        "aliases": [
+          "extrusora",
+          "máquina extrusora"
+        ]
+      },
+      {
+        "name": "Descrição e funcionamento da máquina extrusora",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "O processo de extrusão",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": [
+          "extrusão",
+          "processo de extrusão"
+        ]
+      },
+      {
+        "name": "Tipos de extrusoras",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Matrizes de extrusão",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "4",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Equipamentos auxiliares",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "5",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ponto de névoa",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "6",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Razão de inflagem",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "7",
+        "modules": "",
+        "aliases": [
+          "razão de sopro",
+          "BUR"
+        ]
+      },
+      {
+        "name": "Velocidade de puxamento",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Largura do filme",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "9",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Diâmetro do balão",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "10",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Diâmetro da matriz",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "11",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Riscos, procedimentos e dispositivos de segurança na operação de máquinas extrusora",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "12",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Corte e solda – “Sacoleira”",
+        "group": "",
+        "header": true,
+        "lesson": "19",
+        "modules": "",
+        "aliases": [
+          "sacoleira",
+          "corte e solda"
+        ]
+      },
+      {
+        "name": "Descrição e funcionamento da máquina corte e solda",
+        "group": "Corte e solda – “Sacoleira”",
+        "header": false,
+        "lesson": "19",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Riscos, procedimentos e dispositivos de segurança na operação de máquinas de corte e solda",
+        "group": "Corte e solda – “Sacoleira”",
+        "header": false,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Análise e acabamento de processo de corte, solda, flexografia e embalagem final/empacotamento",
+        "group": "",
+        "header": false,
+        "lesson": "21",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Principais defeitos de peças moldadas em termoplásticos, possíveis causas e soluções",
+        "group": "",
+        "header": false,
+        "lesson": "21",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Elaboração de ficha técnica de processo",
+        "group": "",
+        "header": false,
+        "lesson": "22",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Identificação e destinação de resíduos, sobras e refugos da produção",
+        "group": "",
+        "header": false,
+        "lesson": "22",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Armazenamento de matérias primas e produtos",
+        "group": "",
+        "header": false,
+        "lesson": "23",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "FISPQ",
+        "group": "",
+        "header": false,
+        "lesson": "23",
+        "modules": "",
+        "aliases": [
+          "FISPQ",
+          "ficha de informação de segurança de produtos químicos"
+        ]
+      },
+      {
+        "name": "SEGURANÇA",
+        "group": "",
+        "header": true,
+        "lesson": "24",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Exigências NR 12",
+        "group": "SEGURANÇA",
+        "header": false,
+        "lesson": "24",
+        "modules": "",
+        "aliases": [
+          "NR 12",
+          "NR12",
+          "norma regulamentadora 12"
+        ]
+      },
+      {
+        "name": "PPRPS – Programa de prevenção de riscos em prensas e similares",
+        "group": "SEGURANÇA",
+        "header": false,
+        "lesson": "25",
+        "modules": "",
+        "aliases": [
+          "PPRPS"
+        ]
+      },
+      {
+        "name": "Check list dos dispositivos de segurança",
+        "group": "SEGURANÇA",
+        "header": false,
+        "lesson": "26",
+        "modules": "",
+        "aliases": [
+          "checklist de segurança",
+          "check list de segurança"
+        ]
+      },
+      {
+        "name": "Operação de máquina extrusora de filmes",
+        "group": "Extrusoras",
+        "header": false,
+        "lesson": "12",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Operação de máquina extrusora sopradora",
+        "group": "Sopradoras",
+        "header": false,
+        "lesson": "18",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Operação de máquina de corte e solda plástica “ Sacoleira “",
+        "group": "Corte e solda – “Sacoleira”",
+        "header": false,
+        "lesson": "20",
+        "modules": "",
+        "aliases": []
+      }
+    ]
+  },
+  {
+    "id": "disc_qualidade",
+    "name": "Gestão da Qualidade",
+    "mode": "presencial",
+    "hours": 52.5,
+    "sheet": "QUALID",
+    "aliases": [
+      "qualid",
+      "gestao qualidade",
+      "qualidade"
+    ],
+    "topics": [
+      {
+        "name": "Histórico da Qualidade: Os mestres da Qualidade",
+        "group": "",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": [
+          "gurus da qualidade",
+          "mestres da qualidade",
+          "Deming",
+          "Juran",
+          "Crosby",
+          "Feigenbaum",
+          "Ishikawa"
+        ]
+      },
+      {
+        "name": "O sistema de gestão da qualidade – SGQ",
+        "group": "",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": [
+          "SGQ",
+          "sistema de qualidade"
+        ]
+      },
+      {
+        "name": "Norma ISO série 9000: Importância e requisitos",
+        "group": "",
+        "header": false,
+        "lesson": "3 e 4",
+        "modules": "",
+        "aliases": [
+          "ISO 9000",
+          "ISO 9001",
+          "NBR ISO 9001"
+        ]
+      },
+      {
+        "name": "Ferramentas da qualidade",
+        "group": "",
+        "header": false,
+        "lesson": "5 e 6",
+        "modules": "",
+        "aliases": [
+          "7 ferramentas da qualidade",
+          "diagrama de Ishikawa",
+          "espinha de peixe",
+          "Pareto",
+          "histograma",
+          "folha de verificação",
+          "carta de controle",
+          "diagrama de dispersão",
+          "5W2H",
+          "PDCA"
+        ]
+      },
+      {
+        "name": "Custos da qualidade",
+        "group": "",
+        "header": false,
+        "lesson": "7",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "MASP – Metodologia para análise e solução de problemas",
+        "group": "",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": [
+          "MASP",
+          "análise e solução de problemas"
+        ]
+      },
+      {
+        "name": "Produtividade",
+        "group": "",
+        "header": false,
+        "lesson": "9",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Just-in-time",
+        "group": "",
+        "header": false,
+        "lesson": "10",
+        "modules": "",
+        "aliases": [
+          "JIT",
+          "just in time"
+        ]
+      },
+      {
+        "name": "Kanban",
+        "group": "",
+        "header": false,
+        "lesson": "11",
+        "modules": "",
+        "aliases": [
+          "Kanban",
+          "Kambam"
+        ]
+      },
+      {
+        "name": "Resistência a mudanças e suas consequências",
+        "group": "",
+        "header": false,
+        "lesson": "12",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Conceitos de WCM (World Class Manufacturing)",
+        "group": "",
+        "header": false,
+        "lesson": "13",
+        "modules": "",
+        "aliases": [
+          "WCM",
+          "World Class Manufacturing",
+          "Word Class Manufacture",
+          "Conceitos de WCM (Word Class Manufacture)"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "disc_ensaios",
+    "name": "Ensaios",
+    "mode": "presencial",
+    "hours": 63.75,
+    "sheet": "ENSAIOS",
+    "aliases": [],
+    "topics": [
+      {
+        "name": "Importância da realização de ensaios mecânicos",
+        "group": "",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "ISO 17025",
+        "group": "",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": [
+          "ISO 17025",
+          "NBR ISO IEC 17025"
+        ]
+      },
+      {
+        "name": "ASTM D 2000",
+        "group": "",
+        "header": false,
+        "lesson": "1",
+        "modules": "",
+        "aliases": [
+          "ASTM D2000",
+          "ASTM D 2000"
+        ]
+      },
+      {
+        "name": "Estatística básica",
+        "group": "",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Amostra",
+        "group": "",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Porcentagem",
+        "group": "",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Média aritmética",
+        "group": "",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Desvio padrão",
+        "group": "",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Preparação de corpos de prova",
+        "group": "",
+        "header": false,
+        "lesson": "2",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ensaios destrutivos",
+        "group": "",
+        "header": true,
+        "lesson": "3",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ensaio de Resistência à tração",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "3",
+        "modules": "",
+        "aliases": [
+          "ensaio de tração",
+          "resistência à tração",
+          "tensile test"
+        ]
+      },
+      {
+        "name": "Ensaio de Reometria",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "4",
+        "modules": "",
+        "aliases": [
+          "reômetro",
+          "reometria"
+        ]
+      },
+      {
+        "name": "Ensaio de índice de fluidez",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "10",
+        "modules": "",
+        "aliases": [
+          "MFI",
+          "MFR",
+          "melt flow index",
+          "índice de fluidez",
+          "ensaio de fluidez"
+        ]
+      },
+      {
+        "name": "Ensaio de rasgamento",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "5",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ensaio de envelhecimento acelerado em estufa",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "6",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ensaio de deformação permanente à compressão",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "7",
+        "modules": "",
+        "aliases": [
+          "DPC",
+          "compression set",
+          "deformação permanente à compressão"
+        ]
+      },
+      {
+        "name": "Ensaio de dureza Shore A",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": [
+          "Shore A",
+          "dureza A"
+        ]
+      },
+      {
+        "name": "Ensaio de dureza Shore D",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "8",
+        "modules": "",
+        "aliases": [
+          "Shore D",
+          "dureza D"
+        ]
+      },
+      {
+        "name": "Ensaio de abrasão",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "9",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ponto de amolecimento",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "11",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Resistência ao impacto",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "12",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Flexão",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "13",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Teor de carga",
+        "group": "Ensaios destrutivos",
+        "header": false,
+        "lesson": "14",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ensaios não destrutivos",
+        "group": "",
+        "header": true,
+        "lesson": "15",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ensaio visual",
+        "group": "Ensaios não destrutivos",
+        "header": false,
+        "lesson": "15",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ensaio de resiliência",
+        "group": "Ensaios não destrutivos",
+        "header": false,
+        "lesson": "15",
+        "modules": "",
+        "aliases": []
+      },
+      {
+        "name": "Ensaio de massa específica",
+        "group": "Ensaios não destrutivos",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": [
+          "massa específica",
+          "densidade por ensaio"
+        ]
+      },
+      {
+        "name": "Higroscopia nos termoplásticos",
+        "group": "Ensaios não destrutivos",
+        "header": false,
+        "lesson": "16",
+        "modules": "",
+        "aliases": []
+      }
+    ]
+  },
+  {
+    "id": "disc_pratica_profissional",
+    "name": "Prática Profissional na Empresa",
+    "mode": "presencial",
+    "hours": 435,
+    "sheet": "",
+    "aliases": [
+      "prática profissional",
+      "prática na empresa"
+    ],
+    "topics": []
+  }
 ];
 
-const CURSO_TOPICOS = {
-  'disc_comunicacao': [
-  ],
-  'disc_relacoes': [
-  ],
-  'disc_sst': [
-  ],
-  'disc_planejamento': [
-  ],
-  'disc_raciocinio': [
-  ],
-  'disc_digital': [
-  ],
-  'disc_praticas': [
-    "Conceito de inovação: Diferença entre a inovação e invenção; Integração: mercado, negócio e equipe",
-    "Análise do mercado",
-    "Necessidades e demandas do cliente",
-    "Atendimento ao mercado",
-    "Mercado consumidor",
-    "Tipos de inovação",
-    "Linha do tempo da inovação",
-    "Ferramentas de inovação: mapa da empatia, brainstorming, benchmarking",
-    "Ferramentas de melhorias de processo: fluxograma, matriz de alinhamento",
-    "Ferramentas de análise de mercado: matriz SWOT (FOFA) e Canvas (proposta de valor e perfil do cliente)",
-    "Cases de empreendedores"
-  ],
-  'disc_eletromecanica': [
-    "Desenho Técnico",
-    "Folha de Desenho – Leiaute e Dimensões;",
-    "Aplicação de linhas em desenhos;",
-    "Princípios gerais de representação em desenho técnico;",
-    "Emprego de escalas;",
-    "Tolerâncias gerais;",
-    "Tolerâncias geométricas",
-    "Sistema de tolerâncias e ajustes;",
-    "Cotagem em Desenho Técnico;",
-    "Metrologia",
-    "Sistemas de Unidades de Medidas Métrico e Inglês;",
-    "Conversão de Unidades de Medidas;",
-    "Régua graduada;",
-    "Paquímetro;",
-    "Micrômetro;",
-    "Goniômetro;",
-    "Relógio comparador;",
-    "Ferramentas manuais",
-    "Chaves;",
-    "Alicates;",
-    "Dispositivos de fixação",
-    "Elementos de máquinas",
-    "Elementos de fixação;",
-    "Elementos de transmissão.",
-    "Fundamentos de Eletrostática e Eletrodinâmica",
-    "Carga elétrica;",
-    "Campo elétrico;",
-    "Lei Coulomb;",
-    "Força elétrica;",
-    "Corrente elétrica;",
-    "Potencial elétrico;",
-    "Diferença de potencial;",
-    "Potência elétrica;",
-    "Energia elétrica;",
-    "Instrumentos de medição",
-    "Multímetro",
-    "Voltímetro",
-    "Ohmímetro",
-    "Alicate amperímetro",
-    "Propriedade dos materiais",
-    "Resistência;",
-    "Resistividade;",
-    "Condutância;",
-    "Coeficiente de temperatura;",
-    "Tipos de circuitos elétricos",
-    "Representação gráfica;",
-    "Simbologia básica;",
-    "Principais elementos;",
-    "Circuito elétrico fechado;",
-    "Circuito elétrico aberto;",
-    "Curto-circuito;",
-    "Análise de circuitos em corrente contínua",
-    "Associação de resistências em série, paralelo e mista;",
-    "Primeira e segunda leis de Ohm;",
-    "Primeira e segunda leis de Kirchhoff;",
-    "Corrente alternada",
-    "Potência elétrica em CA",
-    "Correção de fator de potência",
-    "Sistema elétrico trifásico",
-    "Motor de indução trifásico (assíncronos) e Dispositivos de proteção, manobra e sinalização (características e funcionamento)",
-    "Fusíveis",
-    "Disjuntores",
-    "Relé térmico",
-    "Disjuntor motor",
-    "Seccionadora",
-    "Botoeiras com e sem retenção",
-    "Chave fim-de-curso",
-    "Sinaleiras luminosas e sonoras",
-    "Relé",
-    "Contator",
-    "Temporizadores",
-    "Relé de falta de fase",
-    "Relé de sequência de fase",
-    "Sensores industriais (indutivo e capacitivo)",
-    "Acionamentos",
-    "Diagramas funcionais",
-    "Simbologias",
-    "Lógica de contatos elétricos",
-    "Elaboração de diagramas e montagem de circuitos pertinentes a área industrial",
-    "Partida direta de MIT sem reversão",
-    "Partida direta de MIT com reversão",
-    "Partida direta de MIT em sequência",
-    "Partida de MIT através de Soft Starter",
-    "Acionamento de MIT por inversor de frequência (escalar e vetorial)",
-    "Dispositivos de segurança em máquinas e processos industriais",
-    "Relé de segurança",
-    "Cortina de luz",
-    "Chaves de intertravamentos",
-    "Relé de movimento zero",
-    "Botoeiras de esforço zero",
-    "Pedal de segurança",
-    "Relé de sincronismo bimanual",
-    "Fundamentos da Eletrohidropneumática",
-    "Características do ar comprimido",
-    "Produção e preparação do ar comprimido",
-    "Compressores;",
-    "Reservatórios;",
-    "Secadores de Ar comprimido.",
-    "Distribuição de ar comprimido",
-    "Elementos pneumáticos de trabalho",
-    "Atuadores pneumáticos.",
-    "Método de cascata elétrica",
-    "Diagrama trajeto-passo",
-    "Válvulas pneumáticas",
-    "Atuadores pneumáticos",
-    "Circuitos Eletropneumáticos",
-    "Tecnologia de vácuo",
-    "Geração de energia hidráulica (a partir do óleo)",
-    "Princípios Físicos",
-    "Bombas",
-    "Elementos hidráulicos de trabalho",
-    "Válvulas hidráulicas",
-    "Circuitos eletro-hidráulicos"
-  ],
-  'disc_tecnologia': [
-    "Histórico dos plásticos",
-    "O mercado dos plásticos",
-    "Fontes de matérias primas",
-    "Obtenção dos termoplásticos",
-    "Monômero",
-    "Polímero",
-    "Polimerização e copolimerização",
-    "Homopolímeros e copolímeros",
-    "Peso molecular",
-    "Densidade dos materiais",
-    "Classificação dos termoplásticos",
-    "Termoplásticos e termofixos",
-    "Amorfo e cristalino",
-    "Propriedades",
-    "Químicas",
-    "Óticas",
-    "Mecânicas",
-    "Térmicas",
-    "Elétricas",
-    "Folha de dados das matérias primas (Data-sheet)",
-    "Materiais termoplásticos e aplicações: PP, PE, ABS, PS, PA, PC, EVOH, PVDC",
-    "Identificação dos materiais",
-    "Características dos termoplásticos na combustão",
-    "Plásticos de massa, engenharia e alta performance",
-    "Plásticos biodegradáveis",
-    "Reaproveitamento/reciclagem de termoplásticos",
-    "Impactos ambientais provocados pelo descarte inadequado de materiais plásticos.",
-    "Símbolos de reciclagem",
-    "Técnicas de reciclagem",
-    "Reutilização de materiais termoplásticos no mesmo processo.",
-    "Aditivos",
-    "Definição dos aditivos",
-    "Tipos de aditivos e suas funções",
-    "Masterbatches",
-    "Cargas de reforço",
-    "Lubrificantes",
-    "Estabilizantes",
-    "Antichama",
-    "Expansores",
-    "Absorvedores U.V.",
-    "Cargas inertes e de reforço",
-    "Higroscopia nos termoplásticos",
-    "Processamento - preparo do material: Uso de funis secadores, estufas de bandeja e desumidificadores",
-    "Problemas relacionados a presença de umidade durante o processamento",
-    "Degradação nos termoplásticos",
-    "Tempo de residência",
-    "Contaminação em materiais plásticos",
-    "Contração",
-    "Fatores que influenciam a contração."
-  ],
-  'disc_processos': [
-    "Sopradoras",
-    "Descrição e funcionamento da máquina sopradora",
-    "Características",
-    "Moldagem por sopro",
-    "Molde de sopro",
-    "Programador de parison",
-    "Riscos, procedimentos e dispositivos de segurança na operação de máquinas sopradoras",
-    "Extrusoras",
-    "Descrição e funcionamento da máquina extrusora",
-    "O processo de extrusão;",
-    "Tipos de extrusoras",
-    "Matrizes de extrusão",
-    "Equipamentos auxiliares",
-    "Ponto de névoa",
-    "Razão de inflagem",
-    "Velocidade de puxamento",
-    "Largura do filme",
-    "Diâmetro do balão",
-    "Diâmetro da matriz",
-    "Riscos, procedimentos e dispositivos de segurança na operação de máquinas extrusora",
-    "Corte e solda – “Sacoleira”",
-    "Descrição e funcionamento da máquina corte e solda",
-    "Riscos, procedimentos e dispositivos de segurança na peração de máquinas de corte e solda.",
-    "Análise e acabamento de processo de corte, solda, flexografia e embalagem final/empacotamento",
-    "Principais defeitos de peças moldadas em termoplásticos, possíveis causas e soluções.",
-    "Elaboração de ficha técnica de processo.",
-    "Identificação e destinação de resíduos, sobras e refugos da produção",
-    "Armazenamento de matérias primas e produtos",
-    "FISPQ",
-    "SEGURANÇA:",
-    "Exigências NR 12;",
-    "PPRPS – Programa de prevenção de riscos em prensas e similares;",
-    "Check list dos dispositivos de segurança;",
-    "Operação de máquina extrusora de filmes",
-    "Operação de máquina extrusora sopradora",
-    "Operação de máquina de corte e solda plástica “ Sacoleira “"
-  ],
-  'disc_qualidade': [
-    "Histórico da Qualidade: Os mestres da Qualidade",
-    "O sistema de gestão da qualidade – SGQ;",
-    "Norma ISO série 9000: Importância e requisitos;",
-    "Ferramentas da qualidade;",
-    "Custos da qualidade;",
-    "MASP – Metodologia para análise e solução de problemas;",
-    "Produtividade;",
-    "Just-in-time;",
-    "Kambam;",
-    "Resistência a mudanças e suas consequências;",
-    "Conceitos de WCM (Word Class Manufacture)."
-  ],
-  'disc_ensaios': [
-    "Importância da realização de ensaios mecânicos",
-    "ISO 17025",
-    "ASTM D 2000",
-    "Estatística básica",
-    "Amostra",
-    "Porcentagem",
-    "Média aritmética",
-    "Desvio padrão",
-    "Preparação de corpos de prova",
-    "Ensaios destrutivos",
-    "Ensaio de Resistência à tração",
-    "Ensaio de Reometria",
-    "Ensaio de rasgamento",
-    "Ensaio de envelhecimento acelerado em estufa",
-    "Ensaio de deformação permanente à compressão",
-    "Ensaio de dureza Shore A",
-    "Ensaio de dureza Shore D",
-    "Ensaio de abrasão",
-    "Ensaio de índice de fluidez",
-    "Ponto de amolecimento",
-    "Resistência ao impacto",
-    "Flexão",
-    "Teor de carga",
-    "Ensaios não destrutivos",
-    "Ensaio visual",
-    "Ensaio de resiliência",
-    "Ensaio de massa específica",
-    "Higroscopia nos termoplásticos."
-  ],
-  'disc_pratica_profissional': [
-  ]
-};
-
-function aplicarCurriculoCurso(data) {
-  if (!data || Number(data._curriculumSeedVersion) >= 4) return;
-  if (!Array.isArray(data.disciplinas)) data.disciplinas = [];
-  if (!Array.isArray(data.temas)) data.temas = [];
-
-  // A versão 3 começa a organização do curso do zero, usando somente a lista oficial enviada.
-  if (Number(data._curriculumSeedVersion) < 4) {
-    data.disciplinas = CURSO_DISCIPLINAS.map((spec, index) => ({
-      id:spec.id,
-      nome:spec.nome,
-      ordem:index + 1,
-      modalidade:spec.modalidade
-    }));
-    data.temas = [];
-  }
-
-  const maxOrder = data.disciplinas.reduce((max, d) => Math.max(max, Number(d.ordem) || 0), 0);
-  CURSO_DISCIPLINAS.forEach((spec, index) => {
-    const names = [spec.nome, ...(spec.aliases || [])].map(normalizar);
-    let disciplina = data.disciplinas.find(d => d.id === spec.id || names.includes(normalizar(d.nome)));
-    if (!disciplina) {
-      disciplina = { id:spec.id, nome:spec.nome, ordem:maxOrder + index + 1, modalidade:spec.modalidade };
-      data.disciplinas.push(disciplina);
-    } else {
-      disciplina.nome = spec.nome;
-      disciplina.modalidade = disciplina.modalidade || spec.modalidade;
+function curriculumKey(value){
+  return normalizar(value)
+    .replace(/\b(nr|iso|nbr)\s+(\d+)\b/g,'$1$2')
+    .replace(/\bastm\s+d\s*(\d+)\b/g,'astmd$1')
+    .replace(/\bshore\s+([ad])\b/g,'shore$1');
+}
+const CURRICULUM_THEME_INDEX=new Map(CURSO_PLANO.map(d=>{
+  const entries=new Map(d.topics.map(t=>[curriculumKey(t.name),t]));
+  for(const t of d.topics){
+    for(const alias of t.aliases){
+      const key=curriculumKey(alias);
+      if(!entries.has(key)&&d.topics.filter(other=>other.aliases.some(a=>curriculumKey(a)===key)).length===1)entries.set(key,t);
     }
-
-    const nomesTemas = CURSO_TOPICOS[spec.id] || ['A confirmar'];
-    nomesTemas.forEach((nome, topicIndex) => {
-      const exists = data.temas.some(t => t.disciplinaId === disciplina.id && normalizar(t.nome) === normalizar(nome));
-      if (!exists) {
-        data.temas.push({
-          id:`${spec.id}_topico_${topicIndex + 1}`,
-          disciplinaId:disciplina.id,
-          nome,
-          ordem:topicIndex + 1
-        });
+  }
+  return [d.id,entries];
+}));
+function curriculumDiscipline(disc){
+  if(!disc)return null;
+  const name=curriculumKey(disc.nome||disc.name||'');
+  return CURSO_PLANO.find(d=>d.id===disc.id||curriculumKey(d.name)===name||d.aliases.some(alias=>curriculumKey(alias)===name))||null;
+}
+function curriculumTopicFor(planDisc,name){
+  return planDisc?CURRICULUM_THEME_INDEX.get(planDisc.id)?.get(curriculumKey(name))||null:null;
+}
+function curriculumAliasEvidence(value,aliases){
+  const text=' '+curriculumKey(value)+' ';
+  const raw=String(value||'');
+  let best=null;
+  for(const alias of aliases||[]){
+    const key=curriculumKey(alias);
+    if(!key)continue;
+    if(key.length<=2&&alias===alias.toUpperCase()&&!new RegExp('(?:^|[^A-Za-z0-9])'+alias+'(?:$|[^A-Za-z0-9])').test(raw))continue;
+    if(text.includes(' '+key+' ')&&(!best||key.length>best.length))best=key;
+  }
+  return best||'';
+}
+function mergeCurriculum(data,organize=false){
+  if(!Array.isArray(data.disciplinas))data.disciplinas=[];
+  if(!Array.isArray(data.temas))data.temas=[];
+  let addedDiscs=0,addedTopics=0;
+  const orderedDiscIds=[];
+  for(const planDisc of CURSO_PLANO){
+    let disc=data.disciplinas.find(d=>curriculumDiscipline(d)?.id===planDisc.id);
+    if(!disc){
+      disc={id:uid('disc'),nome:planDisc.name,modalidade:planDisc.mode,ordem:0};
+      data.disciplinas.push(disc);
+      addedDiscs++;
+    }
+    orderedDiscIds.push(disc.id);
+    const previous=data.temas.filter(t=>t.disciplinaId===disc.id).sort((a,b)=>(a.ordem||0)-(b.ordem||0));
+    const orderedTopics=[];
+    for(const topic of planDisc.topics){
+      let existing=previous.find(t=>!orderedTopics.includes(t)&&curriculumTopicFor(planDisc,t.nome)===topic);
+      if(!existing){
+        existing={id:uid('tema'),disciplinaId:disc.id,nome:topic.name,ordem:0};
+        data.temas.push(existing);
+        addedTopics++;
+      }else if(curriculumKey(existing.nome)===curriculumKey(topic.name)||topic.aliases.some(a=>curriculumKey(a)===curriculumKey(existing.nome)&&['Kambam','Conceitos de WCM (Word Class Manufacture)'].includes(a))){
+        existing.nome=topic.name;
       }
-    });
-  });
-  data._curriculumSeedVersion = 4;
+      existing.grupoPlano=topic.group;
+      existing.aulaPlano=topic.lesson;
+      existing.modulosPlano=topic.modules;
+      orderedTopics.push(existing);
+    }
+    const extras=previous.filter(t=>!orderedTopics.includes(t));
+    if(organize||addedTopics){
+      [...orderedTopics,...extras].forEach((topic,i)=>topic.ordem=i+1);
+    }
+  }
+  if(organize||addedDiscs){
+    const order=[...orderedDiscIds,...data.disciplinas.filter(d=>!orderedDiscIds.includes(d.id)).sort((a,b)=>(a.ordem||0)-(b.ordem||0)).map(d=>d.id)];
+    const positions=new Map(order.map((id,i)=>[id,i+1]));
+    data.disciplinas.forEach(d=>d.ordem=positions.get(d.id));
+  }
+  data._curriculumSeedVersion=4;
+  return {addedDiscs,addedTopics};
+}
+function aplicarCurriculoCurso(data){
+  if(!data||Number(data._curriculumSeedVersion)>=4)return;
+  mergeCurriculum(data,false);
+}
+function applyCoursePlan(){
+  if(sessionStorage.getItem('mat_mode')!=='admin')return;
+  let result;
+  const saved=orgMutar(()=>{result=mergeCurriculum(D,true);},'Plano de curso aplicado.');
+  if(saved&&result)showToast(result.addedDiscs+' disciplina(s) e '+result.addedTopics+' tema(s) acrescentados. Os demais foram organizados.');
+}
+function curriculumThemeOptions(discId,selected=''){
+  const topics=temasDaDisc(discId);
+  let result='',currentGroup='';
+  const planDisc=curriculumDiscipline(getDisc(discId));
+  for(const topic of topics){
+    const planTopic=curriculumTopicFor(planDisc,topic.nome);
+    const group=topic.grupoPlano||planTopic?.group||'';
+    if(group!==currentGroup){
+      if(currentGroup)result+='</optgroup>';
+      if(group)result+='<optgroup label="'+escH(group)+'">';
+      currentGroup=group;
+    }
+    const lesson=topic.aulaPlano||planTopic?.lesson||'';
+    result+='<option value="'+escH(topic.id)+'" '+(topic.id===selected?'selected':'')+'>'+escH(topic.nome)+(lesson?' · Aula '+escH(lesson):'')+'</option>';
+  }
+  if(currentGroup)result+='</optgroup>';
+  return result;
 }
 
 function defaults() {
@@ -2845,7 +5042,10 @@ function coerceData(raw) {
     id:t.id||uid('tema'),
     disciplinaId:t.disciplinaId || t.disc || GERAL_ID,
     nome:t.nome||'Tema sem nome',
-    ordem:Number.isFinite(Number(t.ordem))?Number(t.ordem):i+1
+    ordem:Number.isFinite(Number(t.ordem))?Number(t.ordem):i+1,
+    ...(t.grupoPlano?{grupoPlano:String(t.grupoPlano)}:{}),
+    ...(t.aulaPlano?{aulaPlano:String(t.aulaPlano)}:{}),
+    ...(t.modulosPlano?{modulosPlano:String(t.modulosPlano)}:{})
   }));
 
   // Cadastro-base do curso: acrescenta apenas o que ainda não existia.
@@ -4964,21 +7164,89 @@ function guessTitleForContext(link, disciplinaId, temaId){
   const discName=disciplinaId ? labelDisc(disciplinaId) : '';
   return [label,temaName||discName].filter(Boolean).join(' - ') || 'Material sem título';
 }
-function suggestThemeIdForText(text, disciplinaId){
-  const hay=normalizar(text);
-  if(!hay) return '';
-  const temas=temasDaDisc(disciplinaId||GERAL_ID);
-  let best='';
-  let bestScore=0;
-  temas.forEach(t=>{
-    const name=normalizar(t.nome);
-    if(!name) return;
-    let score=hay.includes(name) ? 6 : 0;
-    name.split(/\s+/).filter(w=>w.length>=4).forEach(w=>{ if(hay.includes(w)) score+=1; });
-    if(score>bestScore){ bestScore=score; best=t.id; }
-  });
-  return bestScore>=2 ? best : '';
+function themeSearchTokens(value){
+  let text=String(value||'');
+  try{text=decodeURIComponent(text);}catch{}
+  const normalized=curriculumKey(text);
+  const stop=new Set(('a o as os um uma uns umas de da do das dos em no na nos nas ao aos para por com sem e ou que '+
+    'aula aulas atividade atividades exercicio exercicios prova provas trabalho trabalhos gabarito gabaritos avaliacao avaliacoes '+
+    'apostila material materiais estudo estudos grupo individual arquivo documento pdf doc docx ppt pptx xls xlsx png jpg jpeg '+
+    'tema topico conteudo introducao fundamentos principio principios geral gerais aplicacao emprego utilizacao conceito conceitos '+
+    'tipos tipo identificacao identificando pratica pratico pratica praticas parte modulo unidade versao copia '+
+    'lista questao questoes roteiro revisao resposta respostas resolucao arquivo final modelo').split(' '));
+  const aliases={cota:'cotagem',cotas:'cotagem',paquimetria:'paquimetro',paquimetros:'paquimetro'};
+  return [...new Set(normalized.split(/\s+/).filter(word=>word.length>=3&&!stop.has(word)&&!/^[0-9]+$/.test(word)).map(word=>{
+    if(aliases[word])return aliases[word];
+    if(word.length>4&&word.endsWith('oes'))return word.slice(0,-3)+'ao';
+    if(word.length>4&&word.endsWith('ais'))return word.slice(0,-3)+'al';
+    if(word.length>4&&word.endsWith('eis'))return word.slice(0,-3)+'el';
+    if(word.length>4&&word.endsWith('res'))return word.slice(0,-2);
+    if(word.length>4&&word.endsWith('zes'))return word.slice(0,-2);
+    if(word.length>4&&word.endsWith('s'))return word.slice(0,-1);
+    return word;
+  }))];
 }
+function planThemeAlias(text,discId,theme){
+  const planDisc=curriculumDiscipline(getDisc(discId));
+  const topic=curriculumTopicFor(planDisc,theme?.nome||'');
+  return curriculumAliasEvidence(text,topic?.aliases||[]);
+}
+function planLessonTheme(text,discId,catalog){
+  const match=normalizar(text).match(/\baula\s*0*(\d{1,2})\b/);
+  if(!match)return '';
+  const plan=curriculumDiscipline(getDisc(discId));
+  if(!plan)return '';
+  const lesson=Number(match[1]);
+  const choices=catalog.map(t=>({id:t.id,topic:curriculumTopicFor(plan,t.nome)})).filter(x=>{
+    const numbers=(x.topic?.lesson||'').match(/\d+/g)||[];
+    return numbers.some(n=>Number(n)===lesson);
+  });
+  if(choices.length===1)return choices[0].id;
+  const headers=choices.filter(x=>x.topic.header);
+  return headers.length===1?headers[0].id:'';
+}
+function suggestThemeIdForText(text, disciplinaId){
+  const inputTokens=themeSearchTokens(text);
+  const input=new Set(inputTokens);
+  const catalog=temasDaDisc(disciplinaId||GERAL_ID);
+  const themes=catalog.map(t=>({id:t.id,tokens:themeSearchTokens(t.nome),alias:planThemeAlias(text,disciplinaId,t)})).filter(t=>t.tokens.length||t.alias);
+  const frequency=new Map();
+  for(const theme of themes)for(const word of theme.tokens)frequency.set(word,(frequency.get(word)||0)+1);
+  const weight=word=>1+Math.log((themes.length+1)/((frequency.get(word)||0)+1));
+  const candidates=[];
+  for(const theme of themes){
+    const matches=theme.tokens.filter(word=>input.has(word));
+    if(!matches.length&&!theme.alias)continue;
+    const unique=matches.some(word=>frequency.get(word)===1);
+    const complete=matches.length===theme.tokens.length&&matches.length>0;
+    if(matches.length===1&&!unique&&!complete&&!theme.alias)continue;
+    const matchedWeight=matches.reduce((sum,word)=>sum+weight(word),0);
+    const totalWeight=theme.tokens.reduce((sum,word)=>sum+weight(word),0);
+    const coverage=totalWeight?matchedWeight/totalWeight:0;
+    const phrase=complete&&theme.tokens.length>1&&inputTokens.join(' ').includes(theme.tokens.join(' '));
+    const aliasScore=theme.alias?5+theme.alias.split(' ').length*1.25:0;
+    const score=matchedWeight+1.5*coverage+(phrase?0.5:0)+aliasScore;
+    candidates.push({id:theme.id,score});
+  }
+  candidates.sort((a,b)=>b.score-a.score);
+  if(!candidates.length){
+    const acronyms=new Set((String(text||'').match(/\b[A-Z]{3,8}\b/g)||[]).map(word=>word.toLowerCase()));
+    const byAcronym=themes.filter(t=>t.tokens.length>=3&&acronyms.has(t.tokens.map(word=>word[0]).join('')));
+    if(byAcronym.length===1)return byAcronym[0].id;
+    const lesson=planLessonTheme(text,disciplinaId,catalog);
+    if(lesson)return lesson;
+    const words=new Set(normalizar(text).split(' ').map(word=>word.replace(/s$/,'')));
+    const generic=catalog.filter(t=>{
+      const name=normalizar(t.nome).replace(/s$/,'');
+      return ['aula','atividade','trabalho','prova','gabarito','material'].includes(name)&&words.has(name);
+    });
+    return generic.length===1?generic[0].id:'';
+  }
+  const [best,second]=candidates;
+  if(second&&best.score-second.score<0.65)return '';
+  return best.id;
+}
+
 function handleMaterialLinksPaste(event,input){
   const text=event.clipboardData?.getData('text') || '';
   const links=extractLinksFromText(text);
@@ -5041,7 +7309,7 @@ function openQuickMaterialModal(preferredDiscId=null){
 function renderQuickThemeSelect(preselect=''){
   const discId=document.getElementById('quickDisc').value||GERAL_ID;
   const sel=document.getElementById('quickTema');
-  sel.innerHTML='<option value="">Sugerir automaticamente</option>'+temasDaDisc(discId).map(t=>`<option value="${escH(t.id)}">${escH(t.nome)}</option>`).join('')+'<option value="__new__">+ Criar novo tema</option>';
+  sel.innerHTML='<option value="">Sugerir automaticamente</option>'+curriculumThemeOptions(discId)+'<option value="__new__">+ Criar novo tema</option>';
   if(preselect) sel.value=preselect;
   const input=document.getElementById('quickNewTema');
   if(input) input.value='';
@@ -5230,7 +7498,7 @@ function renderThemeSelectForMaterial(preselect=''){
   const discId=document.getElementById('mDisc').value||GERAL_ID;
   const temas=temasDaDisc(discId);
   const sel=document.getElementById('mTema');
-  sel.innerHTML='<option value="">Sem tema</option>'+temas.map(t=>`<option value="${escH(t.id)}">${escH(t.nome)}</option>`).join('')+'<option value="__new__">+ Criar novo tema</option>';
+  sel.innerHTML='<option value="">Sem tema</option>'+curriculumThemeOptions(discId)+'<option value="__new__">+ Criar novo tema</option>';
   if(preselect) sel.value=preselect;
   const input=document.getElementById('mNewTema');
   if(input) input.value='';
@@ -7139,7 +9407,7 @@ function orgCount(id){return orgScope==='disciplinas'?matsDaDisc(id).length:D.ma
 function renderOrganizar(){
  const host=document.getElementById('tabOrganizar');
  host.innerHTML=`<div class="cat-head"><div><h2 style="font-size:26px">Organizar a Biblioteca</h2><p>Edite nomes, selecione vários itens e organize disciplinas e temas.</p></div><button class="btn btn-primary" id="orgNovo">+ ${orgScope==='disciplinas'?'Nova disciplina':'Novo tema'}</button></div>
- <div class="cat-tools"><button class="btn ${orgScope==='disciplinas'?'btn-primary':'btn-outline'}" data-org-scope="disciplinas">Disciplinas</button><button class="btn ${orgScope==='temas'?'btn-primary':'btn-outline'}" data-org-scope="temas">Temas</button><button class="btn btn-outline" id="orgDesfazer" ${orgUndo?'':'disabled'}>Desfazer última alteração</button></div>
+ <div class="cat-tools"><button class="btn ${orgScope==='disciplinas'?'btn-primary':'btn-outline'}" data-org-scope="disciplinas">Disciplinas</button><button class="btn ${orgScope==='temas'?'btn-primary':'btn-outline'}" data-org-scope="temas">Temas</button><button class="btn btn-outline" type="button" onclick="applyCoursePlan()">Aplicar plano de curso</button><button class="btn btn-outline" id="orgDesfazer" ${orgUndo?'':'disabled'}>Desfazer última alteração</button></div>
  <div class="cat-tools"><input id="orgBusca" class="form-input" placeholder="Buscar ${orgScope==='disciplinas'?'disciplina':'tema'}…" aria-label="Buscar na organização" value="${escH(orgSearch)}">${orgScope==='temas'?`<select id="orgDisc" class="form-input" aria-label="Filtrar disciplina"><option value="">Todas as disciplinas</option>${discsOrdenadas().map(d=>`<option value="${escH(d.id)}" ${orgDisc===d.id?'selected':''}>${escH(d.nome)}</option>`).join('')}</select>`:''}</div>
  <div class="org-bulk"><strong id="orgNum"></strong><button class="btn btn-outline" id="orgClear">Limpar seleção</button><button class="btn btn-outline" id="orgMover">${orgScope==='temas'?'Mover para disciplina':'Alterar modalidade'}</button><button class="btn btn-outline org-danger" id="orgExcluir">Excluir selecionados</button></div>
  <p class="cat-note">A seleção é limpa ao mudar os filtros. As setas alteram a ordem dentro da disciplina. Você pode desfazer a última alteração enquanto os dados não tiverem outras edições.</p>
@@ -7156,7 +9424,7 @@ function renderOrganizar(){
 function orgRenderRows(){
  const rows=orgList(),all=rows.length&&rows.every(x=>orgSelected.has(x.id));
  const host=document.getElementById('orgLista');
- host.innerHTML=`<label class="org-select-all"><input type="checkbox" id="orgAll" ${all?'checked':''}> Selecionar os ${rows.length} itens exibidos</label>${rows.map(x=>{const group=(orgScope==='disciplinas'?discsOrdenadas():temasDaDisc(x.disciplinaId)),pos=group.findIndex(r=>r.id===x.id);return `<div class="org-row ${orgSelected.has(x.id)?'org-selected':''}"><label class="org-row-label"><input type="checkbox" data-org-select="${escH(x.id)}" ${orgSelected.has(x.id)?'checked':''}><span><strong>${escH(x.nome)}</strong><small>${orgScope==='temas'?escH(labelDisc(x.disciplinaId)):escH(modalidadeLabel(modalidadeDisciplina(x)))} · ${orgCount(x.id)} materiais${orgScope==='disciplinas'?' · '+temasDaDisc(x.id).length+' temas':''}</small></span></label><div class="org-row-actions"><button class="a-btn" data-org-up="${escH(x.id)}" aria-label="Subir ${escH(x.nome)}" ${pos<=0?'disabled':''}>↑</button><button class="a-btn" data-org-down="${escH(x.id)}" aria-label="Descer ${escH(x.nome)}" ${pos===group.length-1?'disabled':''}>↓</button><button class="a-btn" data-org-edit="${escH(x.id)}">Editar</button><button class="a-btn" data-org-move="${escH(x.id)}">${orgScope==='temas'?'Mover':'Modalidade'}</button><button class="a-btn danger" data-org-delete="${escH(x.id)}">Excluir</button></div></div>`;}).join('')||'<p class="cat-empty">Nenhum item encontrado.</p>'}`;
+ host.innerHTML=`<label class="org-select-all"><input type="checkbox" id="orgAll" ${all?'checked':''}> Selecionar os ${rows.length} itens exibidos</label>${rows.map(x=>{const group=(orgScope==='disciplinas'?discsOrdenadas():temasDaDisc(x.disciplinaId)),pos=group.findIndex(r=>r.id===x.id);return `<div class="org-row ${orgSelected.has(x.id)?'org-selected':''}"><label class="org-row-label"><input type="checkbox" data-org-select="${escH(x.id)}" ${orgSelected.has(x.id)?'checked':''}><span><strong>${escH(x.nome)}</strong><small>${orgScope==='temas'?escH(labelDisc(x.disciplinaId))+(x.grupoPlano?' · '+escH(x.grupoPlano):'')+(x.aulaPlano?' · Aula '+escH(x.aulaPlano):''):escH(modalidadeLabel(modalidadeDisciplina(x)))} · ${orgCount(x.id)} materiais${orgScope==='disciplinas'?' · '+temasDaDisc(x.id).length+' temas':''}</small></span></label><div class="org-row-actions"><button class="a-btn" data-org-up="${escH(x.id)}" aria-label="Subir ${escH(x.nome)}" ${pos<=0?'disabled':''}>↑</button><button class="a-btn" data-org-down="${escH(x.id)}" aria-label="Descer ${escH(x.nome)}" ${pos===group.length-1?'disabled':''}>↓</button><button class="a-btn" data-org-edit="${escH(x.id)}">Editar</button><button class="a-btn" data-org-move="${escH(x.id)}">${orgScope==='temas'?'Mover':'Modalidade'}</button><button class="a-btn danger" data-org-delete="${escH(x.id)}">Excluir</button></div></div>`;}).join('')||'<p class="cat-empty">Nenhum item encontrado.</p>'}`;
  document.getElementById('orgAll').onchange=e=>{rows.forEach(x=>e.target.checked?orgSelected.add(x.id):orgSelected.delete(x.id));orgRenderRows();};
  host.querySelectorAll('[data-org-select]').forEach(i=>i.onchange=()=>{i.checked?orgSelected.add(i.dataset.orgSelect):orgSelected.delete(i.dataset.orgSelect);orgRenderRows();});
  host.querySelectorAll('[data-org-edit]').forEach(b=>b.onclick=()=>orgEditar(b.dataset.orgEdit));
@@ -7868,14 +10136,15 @@ function openBatchUpload(preferredDiscId){
   batchItems=[];
   batchEl('batchLinks').value='';
   batchEl('batchStatus').textContent='';
-  batchEl('batchDisc').innerHTML='<option value="'+GERAL_ID+'">'+escH(D.nomeGeral||'Materiais gerais')+'</option>'+discsOrdenadas().map(d=>'<option value="'+escH(d.id)+'">'+escH(d.nome)+'</option>').join('');
-  batchEl('batchDisc').value=preferredDiscId||lastMaterialDefaults.disciplinaId||GERAL_ID;
-  if(!batchEl('batchDisc').value)batchEl('batchDisc').value=GERAL_ID;
+  batchEl('batchDisc').innerHTML='<option value="__auto__">Sugerir disciplina automaticamente</option>'+batchDisciplineOptions();
+  batchEl('batchDisc').value=preferredDiscId||'__auto__';
+  if(!batchEl('batchDisc').value)batchEl('batchDisc').value='__auto__';
   batchEl('batchUrl').value=localStorage.getItem(BATCH_URL_KEY)||'';
   batchEl('batchToken').value=localStorage.getItem(BATCH_TOKEN_KEY)||'';
   const verified=localStorage.getItem(BATCH_TESTED_KEY)==='yes';
   batchEl('batchConfig').open=!verified;
   batchEl('batchConnection').textContent=verified?'Conexão salva neste navegador.':(batchEl('batchUrl').value||batchEl('batchToken').value?'Configuração guardada. Faça o teste de conexão.':'');
+  resetBatchBulkFields();
   renderBatchRows();
   overlay.classList.add('open');
 }
@@ -7885,18 +10154,76 @@ function closeBatchUpload(){
   batchItems=[];
   batchEl('batchUploadOverlay').classList.remove('open');
 }
+function batchDisciplineOptions(){
+  return '<option value="'+GERAL_ID+'">'+escH(D.nomeGeral||'Materiais gerais')+'</option>'+discsOrdenadas().map(d=>'<option value="'+escH(d.id)+'">'+escH(d.nome)+'</option>').join('');
+}
+function suggestBatchDiscipline(text){
+  const items=[...discsOrdenadas(),{id:GERAL_ID,nome:D.nomeGeral||'Materiais gerais'}];
+  const input=new Set(themeSearchTokens(text));
+  const possible=items.map(d=>{
+    const plan=curriculumDiscipline(d);
+    const label=themeSearchTokens(d.nome);
+    const discAlias=curriculumAliasEvidence(text,plan?.aliases||[]);
+    const themeId=suggestThemeIdForText(text,d.id);
+    const theme=temaDaDiscById(d.id,themeId);
+    const alias=theme?planThemeAlias(text,d.id,theme):'';
+    const themeTokens=theme?themeSearchTokens(theme.nome):[];
+    const allTokens=new Set([...label,...temasDaDisc(d.id).flatMap(t=>themeSearchTokens(t.nome))]);
+    return {id:d.id,label,discAlias,themeId,alias,themeTokens,allTokens};
+  });
+  const frequency=new Map();
+  for(const d of possible)for(const word of d.allTokens)frequency.set(word,(frequency.get(word)||0)+1);
+  const weight=w=>1+Math.log((items.length+1)/((frequency.get(w)||0)+1));
+  const candidates=[];
+  for(const d of possible){
+    const disciplineMatches=d.label.filter(w=>input.has(w));
+    const themeMatches=(d.themeId?d.themeTokens:[...d.allTokens]).filter(w=>input.has(w)&&!disciplineMatches.includes(w));
+    const direct=disciplineMatches.length>0&&disciplineMatches.length===d.label.length;
+    const unique=[...disciplineMatches,...themeMatches].some(w=>frequency.get(w)===1);
+    if(!d.discAlias&&!d.alias&&!direct&&!unique&&disciplineMatches.length+themeMatches.length<2)continue;
+    if(!d.discAlias&&!d.alias&&!disciplineMatches.length&&!d.themeId&&!unique)continue;
+    let score=disciplineMatches.reduce((s,w)=>s+weight(w),0)*1.3+themeMatches.reduce((s,w)=>s+weight(w),0);
+    if(direct)score+=3;
+    if(d.discAlias)score+=6+d.discAlias.split(' ').length;
+    if(d.alias)score+=5+d.alias.split(' ').length;
+    if(d.themeId&&themeMatches.length===d.themeTokens.length&&themeMatches.length)score+=1.5;
+    if(score)candidates.push({id:d.id,score});
+  }
+  candidates.sort((a,b)=>b.score-a.score);
+  if(!candidates.length||candidates.length>1&&candidates[0].score-candidates[1].score<1.2)return '';
+  return candidates[0].id;
+}
+function temaDaDiscById(disc,id){
+  return temasDaDisc(disc).find(theme=>theme.id===id);
+}
 function batchType(title,link=''){
   const name=normalizar(title);
-  const byName=t=>tiposOrdenados().find(x=>normalizar(x.nome)===t)?.id;
-  const hints=[['gabarito','gabarito'],['prova','prova'],['avaliacao','prova'],['exercicio','atividade'],['atividade','atividade'],['trabalho','trabalho'],['aula','aula']];
-  for(const [hint,type] of hints)if(name.includes(hint)&&byName(type))return byName(type);
+  const byName=(...names)=>tiposOrdenados().find(x=>names.includes(normalizar(x.nome)))?.id;
+  const rules=[
+    [/\b(gabaritos?|respostas?|correcao|resolucao|solucao|chave de respostas)\b/,['gabarito']],
+    [/\b(trabalhos?|seminarios?|projetos?)\b/,['trabalho']],
+    [/\b(provas?|avaliacoes?|avaliacao|exames?|teste|testes|simulado)\b/,['prova','avaliacao']],
+    [/\b(exercicios?|atividades?|questionarios?|pratica|estudo dirigido|lista de exercicios)\b/,['atividade']],
+    [/\b(videos?|gravacao|videoaula|tutorial)\b/,['video']],
+    [/\b(aulas?|slides?|apresentacao|palestra)\b/,['aula']],
+    [/\b(apostila|manual|referencia|artigo|resumo|guia|material de estudo)\b/,['material de estudo']]
+  ];
+  for(const [pattern,types] of rules){const type=byName(...types);if(type&&pattern.test(name))return type;}
+  if(/\.(mp4|mov|webm|avi|mkv)$/i.test(title))return byName('video')||'';
   if(/\.(pptx?|odp)$/i.test(title))return byName('aula')||'';
-  if(/\.(docx?|pdf|xlsx?|odt|txt)$/i.test(title))return byName('material de estudo')||'';
+  if(/\.(docx?|pdf|xlsx?|odt|txt|png|jpe?g)$/i.test(title))return byName('material de estudo')||'';
   return guessTypeIdFromLinks([{titulo:title,link}]);
 }
+function batchItemText(item){return [item.title,item.file?.name,item.link].filter(Boolean).join(' ');}
+function setItemDiscipline(item,disc){
+  item.discipline=disc==='__auto__'?suggestBatchDiscipline(batchItemText(item)):disc;
+  item.theme=item.discipline?suggestThemeIdForText(batchItemText(item),item.discipline):'';
+  item.newTheme='';
+}
 function batchRow(title,file,link){
-  const disc=batchEl('batchDisc').value;
-  return {id:uid('batch'),title,file,link,theme:suggestThemeIdForText(title+' '+(link||''),disc),newTheme:'',type:batchType(file?file.name:title,link),error:''};
+  const item={id:uid('batch'),selected:true,title,file,link,discipline:'',theme:'',newTheme:'',type:batchType(file?file.name:title,link),error:''};
+  setItemDiscipline(item,batchEl('batchDisc').value);
+  return item;
 }
 function addBatchFiles(files){
   if(batchBusy)return;
@@ -7921,31 +10248,95 @@ function addBatchLinks(){
 }
 function changeBatchDisc(){
   if(batchBusy)return;
-  for(const item of batchItems){
-    item.theme=suggestThemeIdForText(item.title+' '+item.link,batchEl('batchDisc').value);
-    item.newTheme='';
-  }
+  for(const item of batchItems)setItemDiscipline(item,batchEl('batchDisc').value);
+  resetBatchBulkFields();
   renderBatchRows();
 }
+function resetBatchBulkFields(){
+  batchEl('batchBulkDisc').innerHTML='<option value="__keep__">Manter disciplina individual</option><option value="__auto__">Sugerir automaticamente</option>'+batchDisciplineOptions();
+  batchEl('batchBulkType').innerHTML='<option value="__keep__">Manter tipo individual</option>'+tiposOrdenados().map(t=>'<option value="'+escH(t.id)+'">'+escH(t.nome)+'</option>').join('');
+  batchEl('batchBulkTheme').dataset.discipline='__reset__';
+  updateBatchBulkThemes();
+}
+function updateBatchBulkThemes(){
+  const choice=batchEl('batchBulkDisc').value;
+  const selected=batchItems.filter(item=>item.selected);
+  const discs=[...new Set(selected.map(item=>item.discipline))];
+  const disc=choice==='__keep__'?(discs.length===1?discs[0]:''):choice==='__auto__'?'':choice;
+  const select=batchEl('batchBulkTheme');
+  if(select.dataset.discipline!==disc){
+    select.dataset.discipline=disc;
+    select.innerHTML='<option value="__keep__">Manter tema individual</option>'+(disc?'<option value="">Sem tema</option>'+curriculumThemeOptions(disc)+'<option value="__new__">+ Criar novo tema</option>':'');
+    const field=batchEl('batchBulkNewTheme');
+    field.value='';
+    field.hidden=true;
+  }
+  select.disabled=batchBusy||!disc;
+}
+function updateBatchSelection(){
+  const selected=batchItems.filter(item=>item.selected);
+  const n=selected.length,total=batchItems.length;
+  batchEl('batchBulk').hidden=!total;
+  const pending=batchItems.filter(item=>!item.discipline).length;
+  batchEl('batchCount').textContent=n+' de '+total+' selecionado(s)'+(pending?' · '+pending+' sem disciplina':'');
+  const all=batchEl('batchAll');
+  all.checked=total>0&&n===total;
+  all.indeterminate=n>0&&n<total;
+  batchEl('batchApply').disabled=batchBusy||!n;
+  updateBatchBulkThemes();
+}
+function selectBatchItems(mode){
+  if(batchBusy)return;
+  for(const item of batchItems)item.selected=mode==='all'||(mode==='no-theme'&&!item.theme)||(mode==='no-disc'&&!item.discipline);
+  renderBatchRows();
+}
+function applyBatchClassification(){
+  if(batchBusy)return;
+  const discipline=batchEl('batchBulkDisc').value;
+  const theme=batchEl('batchBulkTheme').disabled?'__keep__':batchEl('batchBulkTheme').value;
+  const type=batchEl('batchBulkType').value;
+  const newTheme=batchEl('batchBulkNewTheme').value.trim();
+  if(theme==='__new__'&&!newTheme){
+    batchEl('batchStatus').textContent='Informe o nome do novo tema.';
+    batchEl('batchBulkNewTheme').focus();
+    return;
+  }
+  let changed=0;
+  for(const item of batchItems){
+    if(!item.selected)continue;
+    if(discipline!=='__keep__'&&(discipline==='__auto__'||discipline!==item.discipline))setItemDiscipline(item,discipline);
+    if(theme!=='__keep__'){
+      item.theme=theme;
+      item.newTheme=theme==='__new__'?newTheme:'';
+    }
+    if(type!=='__keep__')item.type=type;
+    changed++;
+  }
+  renderBatchRows();
+  batchEl('batchStatus').textContent='Classificação aplicada a '+changed+' material(is).';
+}
 function renderBatchRows(){
-  const disc=batchEl('batchDisc').value;
-  const themes=temasDaDisc(disc);
+
   const el=batchEl('batchRows');
   el.innerHTML=batchItems.map((item,i)=>`<div style="border:1px solid var(--border);border-radius:12px;padding:12px;margin:8px 0">
-    <div style="display:flex;align-items:center;gap:8px"><input class="form-input" aria-label="Título do material ${i+1}" data-batch-title="${i}" value="${escH(item.title)}"><button class="btn btn-outline" data-batch-remove="${i}" aria-label="Remover material">×</button></div>
+    <div style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-batch-select="${i}" ${item.selected?'checked':''} aria-label="Selecionar material ${i+1}"><input class="form-input" aria-label="Título do material ${i+1}" data-batch-title="${i}" value="${escH(item.title)}"><button class="btn btn-outline" data-batch-remove="${i}" aria-label="Remover material">×</button></div>
     <div class="cat-note">${escH(item.file?item.file.name:item.link)}</div>
+    <div style="margin-top:8px"><label class="form-label" for="batchDiscRow${i}">Disciplina</label><select class="form-input" id="batchDiscRow${i}" data-batch-disc="${i}"><option value="">Escolher disciplina</option>${batchDisciplineOptions()}</select>${!item.discipline?'<small style="color:var(--red)">Disciplina a confirmar</small>':''}</div>
     <div class="form-row" style="margin-top:8px">
-      <div><label class="form-label" for="batchTheme${i}">Tema</label><select class="form-input" id="batchTheme${i}" data-batch-theme="${i}"><option value="">Sem tema</option>${themes.map(t=>`<option value="${escH(t.id)}" ${item.theme===t.id?'selected':''}>${escH(t.nome)}</option>`).join('')}<option value="__new__" ${item.theme==='__new__'?'selected':''}>+ Criar novo tema</option></select>
+      <div><label class="form-label" for="batchTheme${i}">Tema</label><select class="form-input" id="batchTheme${i}" data-batch-theme="${i}" ${item.discipline?'':'disabled'}><option value="">Sem tema</option>${(item.discipline?curriculumThemeOptions(item.discipline,item.theme):'')}<option value="__new__" ${item.theme==='__new__'?'selected':''}>+ Criar novo tema</option></select>
       <input class="form-input" data-batch-new="${i}" aria-label="Novo tema" placeholder="Nome do novo tema" value="${escH(item.newTheme)}" style="margin-top:6px;display:${item.theme==='__new__'?'':'none'}"></div>
       <div><label class="form-label" for="batchType${i}">Tipo</label><select class="form-input" id="batchType${i}" data-batch-type="${i}">${tiposOrdenados().map(t=>`<option value="${escH(t.id)}" ${item.type===t.id?'selected':''}>${escH(t.nome)}</option>`).join('')}</select></div>
     </div>${item.error?`<p role="alert" style="color:var(--red)">${escH(item.error)}</p>`:''}</div>`).join('');
+  el.querySelectorAll('[data-batch-select]').forEach(e=>e.onchange=()=>{batchItems[e.dataset.batchSelect].selected=e.checked;updateBatchSelection();});
   el.querySelectorAll('[data-batch-title]').forEach(e=>e.oninput=()=>batchItems[e.dataset.batchTitle].title=e.value);
+  el.querySelectorAll('[data-batch-disc]').forEach(e=>{e.value=batchItems[e.dataset.batchDisc].discipline;e.onchange=()=>{setItemDiscipline(batchItems[e.dataset.batchDisc],e.value);renderBatchRows();};});
   el.querySelectorAll('[data-batch-type]').forEach(e=>{batchItems[e.dataset.batchType].type=e.value;e.onchange=()=>batchItems[e.dataset.batchType].type=e.value;});
   el.querySelectorAll('[data-batch-theme]').forEach(e=>e.onchange=()=>{batchItems[e.dataset.batchTheme].theme=e.value;renderBatchRows();});
   el.querySelectorAll('[data-batch-new]').forEach(e=>e.oninput=()=>batchItems[e.dataset.batchNew].newTheme=e.value);
   el.querySelectorAll('[data-batch-remove]').forEach(e=>e.onclick=()=>{batchItems.splice(Number(e.dataset.batchRemove),1);renderBatchRows();});
   batchEl('batchSave').disabled=batchBusy||!batchItems.length&&!batchEl('batchLinks').value.trim();
   if(!batchItems.length)el.innerHTML='<p class="cat-note">Adicione arquivos ou links para começar.</p>';
+  updateBatchSelection();
 }
 function saveBatchConnectionDraft(){
   try{
@@ -8038,16 +10429,17 @@ async function saveBatch(){
   if(batchBusy)return;
   if(batchEl('batchLinks').value.trim())addBatchLinks();
   if(!batchItems.length)return;
-  const discipline=batchEl('batchDisc').value;
   const status=batchEl('batchStatus');
-  if(batchItems.some(item=>!item.title.trim()||!item.type||(item.theme==='__new__'&&!item.newTheme.trim()))){status.textContent='Complete o título, o tipo e os nomes dos novos temas.';return;}
+  if(batchItems.some(item=>!item.discipline||!item.title.trim()||!item.type||(item.theme==='__new__'&&!item.newTheme.trim()))){status.textContent='Confirme as disciplinas que ficaram em aberto e complete os demais campos.';return;}
   let connection;
   try{if(batchItems.some(item=>item.file&&!item.link))connection=batchConnection();}catch(err){batchEl('batchConfig').open=true;status.textContent=err.message;return;}
   setBatchBusy(true);
-  let created=0,duplicates=0,failed=0;
+  let created=0,duplicates=0,failed=0,processed=0;
+  const total=batchItems.length;
   try{
     for(const item of [...batchItems]){
-      status.textContent='Salvando '+item.title+'…';
+      const discipline=item.discipline;
+      status.textContent='Salvando '+(++processed)+' de '+total+': '+item.title+'…';
       item.error='';
       try{
         if(item.file&&!item.link){
