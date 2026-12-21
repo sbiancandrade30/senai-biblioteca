@@ -1206,7 +1206,7 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
       <input id="batchFileInput" type="file" multiple hidden onchange="addBatchFiles(this.files);this.value=''">
       <div class="form-group">
         <label class="form-label" for="batchLinks">Links compartilháveis (opcional)</label>
-        <div style="display:flex;gap:8px"><textarea class="form-input" id="batchLinks" rows="2" placeholder="Cole um link por linha"></textarea><button class="btn btn-outline" type="button" onclick="addBatchLinks()">Adicionar links</button></div>
+        <div style="display:flex;gap:8px"><textarea class="form-input" id="batchLinks" oninput="scheduleBatchDraft()" rows="2" placeholder="Cole um link por linha"></textarea><button class="btn btn-outline" type="button" onclick="addBatchLinks()">Adicionar links</button></div>
       </div>
       <p class="cat-note">O Drive cria as pastas por curso, modalidade, disciplina, tipo e tema. Materiais gerais têm uma pasta própria.</p><div id="batchBulk" hidden style="position:sticky;top:0;z-index:3;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;margin:12px 0">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1246,8 +1246,8 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
         <span id="batchConnection" role="status" class="cat-note"></span>
       </details>
       </div>
-    <p id="batchStatus" role="status" aria-live="polite" class="cat-note" style="margin:0;padding:8px 24px"></p>
-    <div class="modal-foot"><button class="btn btn-outline" onclick="closeBatchUpload()">Fechar</button><button class="btn btn-primary" id="batchSave" onclick="saveBatch()">Salvar materiais</button></div>
+    <p id="batchStatus" role="status" aria-live="polite" class="cat-note" style="margin:0;padding:8px 24px"></p><p id="batchDraftNotice" role="status" class="cat-note" style="margin:0;padding:0 24px 4px"></p>
+    <div class="modal-foot"><button class="btn btn-outline" onclick="closeBatchUpload()">Fechar</button><button class="btn btn-outline" id="batchSave" onclick="saveBatch()">Salvar todos</button><button class="btn btn-primary" id="batchSaveReady" onclick="saveBatch(true)">Salvar classificados e guardar pendências</button></div>
   </div>
 </div>
 
@@ -15574,6 +15574,7 @@ async function syncToCloud(manual=false){
     renderCloudStatus();
     setSyncBadge('ok');
     if(manual) showToast('Biblioteca enviada para a nuvem.');
+    return true;
   }catch(err){
     setSyncBadge('error');
     if(manual) showToast('Não consegui enviar agora. A cópia local continua salva.',true);
@@ -17045,14 +17046,85 @@ renderPlanTab = function(){
 let batchItems=[], batchBusy=false;
 const BATCH_URL_KEY='senai_drive_upload_url', BATCH_TOKEN_KEY='senai_drive_upload_token', BATCH_TESTED_KEY='senai_drive_upload_tested';
 const batchEl=id=>document.getElementById(id);
-function openBatchUpload(preferredDiscId){
+let batchDraftReady=false,batchDraftLoading=false,batchDraftTimer=null,batchDraftDB=null,batchDraftWrite=Promise.resolve();
+let batchDraftUnavailable=false;
+function openBatchDraftDatabase(){
+  if(batchDraftDB)return batchDraftDB;
+  batchDraftDB=new Promise((resolve,reject)=>{
+    if(!window.indexedDB){reject(Error('O navegador não oferece armazenamento de rascunhos.'));return;}
+    const request=indexedDB.open('senai_biblioteca_envio',1);
+    request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains('drafts'))request.result.createObjectStore('drafts');};
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error||Error('Não foi possível abrir os rascunhos.'));
+    request.onblocked=()=>reject(Error('Feche outras abas da biblioteca e tente novamente.'));
+  });
+  return batchDraftDB;
+}
+async function loadBatchDraft(){
+  const db=await openBatchDraftDatabase();
+  return new Promise((resolve,reject)=>{
+    const transaction=db.transaction('drafts','readonly');
+    const request=transaction.objectStore('drafts').get('upload');
+    request.onsuccess=()=>resolve(request.result||null);
+    request.onerror=()=>reject(request.error);
+    transaction.onabort=()=>reject(transaction.error||Error('Leitura interrompida.'));
+  });
+}
+function setBatchDraftNotice(message){
+  const el=batchEl('batchDraftNotice');
+  if(el)el.textContent=message;
+}
+function persistBatchDraft(){
+  clearTimeout(batchDraftTimer);
+  if(!batchDraftReady||batchDraftUnavailable)return Promise.reject(Error('Rascunho local indisponível.'));
+  const snapshot={items:batchItems.map(item=>({...item})),links:batchEl('batchLinks').value};
+  const operation=batchDraftWrite.catch(()=>{}).then(async ()=>{
+    const db=await openBatchDraftDatabase();
+    return new Promise((resolve,reject)=>{
+      const transaction=db.transaction('drafts','readwrite');
+      const store=transaction.objectStore('drafts');
+      if(snapshot.items.length||snapshot.links.trim())store.put(snapshot,'upload');else store.delete('upload');
+      transaction.oncomplete=()=>resolve();
+      transaction.onerror=()=>reject(transaction.error||Error('Não foi possível guardar os rascunhos.'));
+      transaction.onabort=()=>reject(transaction.error||Error('Gravação interrompida.'));
+    });
+  });
+  batchDraftWrite=operation;
+  return operation;
+}
+function scheduleBatchDraft(){
+  if(!batchDraftReady||batchDraftUnavailable||batchBusy)return;
+  clearTimeout(batchDraftTimer);
+  batchDraftTimer=setTimeout(()=>{
+    persistBatchDraft().then(()=>{
+      setBatchDraftNotice(batchItems.length?'Rascunhos guardados neste navegador.':'');
+    }).catch(()=>setBatchDraftNotice('Não foi possível guardar os rascunhos. Mantenha esta janela aberta.'));
+  },150);
+}
+async function openBatchUpload(preferredDiscId){
   const overlay=batchEl('batchUploadOverlay');
-  if(batchBusy)return;
-  batchItems=[];
-  batchEl('batchReviewFilter').value='all';
+  if(batchBusy||batchDraftLoading)return;
+  batchDraftLoading=true;
+  let draftLinks='';
+  if(!batchDraftReady){
+    try{
+      const draft=await loadBatchDraft();
+      batchItems=Array.isArray(draft?.items)?draft.items:[];
+      draftLinks=String(draft?.links||'');
+      for(const item of batchItems){
+        if(item.discipline&&!getDisc(item.discipline)){item.discipline='';item.theme='';item.newTheme='';}
+        if(item.theme&&item.theme!=='__new__'&&!temasDaDisc(item.discipline).some(t=>t.id===item.theme)){item.theme='';item.newTheme='';}
+        if(!tiposOrdenados().some(t=>t.id===item.type))item.type=batchType(item.file?.name||item.title,item.link);
+      }
+    }catch(error){batchDraftUnavailable=true;}
+    batchDraftReady=true;
+  }else draftLinks=batchEl('batchLinks').value;
+  batchDraftLoading=false;
+  batchItems=batchItems.filter(item=>!item.pendingId||!linkAlreadyExists(item.link));
+  batchEl('batchReviewFilter').value=batchItems.some(item=>batchReviewIssues(item).length)?'pending':'all';
   batchEl('batchBulkControls').open=false;
-  batchEl('batchLinks').value='';
-  batchEl('batchStatus').textContent='';
+  batchEl('batchLinks').value=draftLinks;
+  batchEl('batchStatus').textContent=batchItems.length?batchItems.length+' material(is) recuperado(s) para continuar.':'';
   batchEl('batchDisc').innerHTML='<option value="__auto__">Sugerir disciplina automaticamente</option>'+batchDisciplineOptions();
   batchEl('batchDisc').value=preferredDiscId||'__auto__';
   if(!batchEl('batchDisc').value)batchEl('batchDisc').value='__auto__';
@@ -17063,13 +17135,22 @@ function openBatchUpload(preferredDiscId){
   batchEl('batchConnection').textContent=verified?'Conexão salva neste navegador.':(batchEl('batchUrl').value||batchEl('batchToken').value?'Configuração guardada. Faça o teste de conexão.':'');
   resetBatchBulkFields();
   renderBatchRows();
+  if(batchDraftUnavailable)setBatchDraftNotice('Rascunhos locais indisponíveis neste navegador.');
   overlay.classList.add('open');
 }
-function closeBatchUpload(){
-  if(batchBusy)return;
-  if(batchItems.length&&!confirm('Fechar e descartar os itens ainda não cadastrados?'))return;
-  batchItems=[];
-  batchEl('batchUploadOverlay').classList.remove('open');
+async function closeBatchUpload(){
+  if(batchBusy||batchDraftLoading)return;
+  batchDraftLoading=true;
+  try{
+    if(batchItems.length||batchEl('batchLinks').value.trim()){
+      await persistBatchDraft();
+      showToast(batchItems.length+' material(is) aguardando revisão. Abra Adicionar materiais para continuar.');
+    }else if(!batchDraftUnavailable)await persistBatchDraft();
+    batchEl('batchUploadOverlay').classList.remove('open');
+  }catch(error){
+    setBatchDraftNotice('Não foi possível guardar os rascunhos. Mantenha esta janela aberta.');
+    if(confirm('Não foi possível guardar os rascunhos no navegador. Fechar mesmo assim? Os materiais continuarão na memória até recarregar a página.'))batchEl('batchUploadOverlay').classList.remove('open');
+  }finally{batchDraftLoading=false;}
 }
 function batchDisciplineOptions(){
   return '<option value="'+GERAL_ID+'">'+escH(D.nomeGeral||'Materiais gerais')+'</option>'+discsOrdenadas().map(d=>'<option value="'+escH(d.id)+'">'+escH(d.nome)+'</option>').join('');
@@ -17131,7 +17212,7 @@ function batchType(title,link=''){
   if(/\.(docx?|pdf|xlsx?|odt|txt|png|jpe?g)$/i.test(title))return byName('material de estudo')||'';
   return guessTypeIdFromLinks([{titulo:title,link}]);
 }
-function batchItemText(item){return [item.title,item.file?.name,item.link].filter(Boolean).join(' ');}
+function batchItemText(item){return [item.title,item.file?.name,item.originalName,item.link].filter(Boolean).join(' ');}
 function setItemDiscipline(item,disc){
   item.discipline=disc==='__auto__'?suggestBatchDiscipline(batchItemText(item)):disc;
   item.theme=item.discipline?suggestThemeIdForText(batchItemText(item),item.discipline):'';
@@ -17190,6 +17271,7 @@ function updateBatchBulkThemes(){
   }
   select.disabled=batchBusy||!disc;
 }
+function needsPendingClassification(item){return !item.discipline||!item.theme||!item.type||!item.title.trim()||(item.theme==='__new__'&&!item.newTheme.trim());}
 function batchReviewIssues(item){
   const issues=[];
   if(!item.discipline)issues.push('Sem disciplina');
@@ -17234,12 +17316,17 @@ function updateBatchSelection(){
   const missingTheme=batchItems.filter(item=>!item.theme).length;
   const pending=batchItems.filter(item=>batchReviewIssues(item).length).length;
   batchEl('batchReviewSummary').textContent=total+' arquivos · '+pending+' a revisar · '+missingDisc+' sem disciplina · '+missingTheme+' sem tema';
+  const ready=total-pending;
+  const toStage=batchItems.filter(needsPendingClassification).length;
+  batchEl('batchSaveReady').textContent=ready?'Salvar classificados ('+ready+')'+(toStage?' e guardar pendências':''):'Guardar pendências ('+toStage+')';
+  batchEl('batchSaveReady').disabled=batchBusy||(!ready&&!toStage);
   batchEl('batchCount').textContent='('+n+' de '+total+' selecionados)';
   const all=batchEl('batchAll');
   all.checked=total>0&&n===total;
   all.indeterminate=n>0&&n<total;
   batchEl('batchApply').disabled=batchBusy||!n;
   updateBatchBulkThemes();
+  scheduleBatchDraft();
 }
 function selectBatchItems(mode){
   if(batchBusy)return;
@@ -17279,7 +17366,7 @@ function renderBatchRows(){
   el.innerHTML=rows.map(({item,i})=>`<div data-batch-row="${i}" style="border:1px solid var(--border);border-left:4px solid ${batchReviewRank(item)<3?'var(--red)':'#34a853'};border-radius:12px;padding:10px 12px;margin:8px 0">
     <div data-batch-review="${i}" style="margin-bottom:6px">${batchReviewBadge(item)}</div>
     <div style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-batch-select="${i}" ${item.selected?'checked':''} aria-label="Selecionar material ${i+1}"><input class="form-input" aria-label="Título do material ${i+1}" data-batch-title="${i}" value="${escH(item.title)}"><button class="btn btn-outline" data-batch-remove="${i}" aria-label="Remover material">×</button></div>
-    <div class="cat-note">${escH(item.file?item.file.name:item.link)}</div>
+    <div class="cat-note">${escH(item.file?item.file.name:(item.originalName||item.link))}</div>
     <div style="margin-top:8px"><label class="form-label" for="batchDiscRow${i}">Disciplina</label><select class="form-input" id="batchDiscRow${i}" data-batch-disc="${i}"><option value="">Escolher disciplina</option>${batchDisciplineOptions()}</select></div>
     <div class="form-row" style="margin-top:8px">
       <div><label class="form-label" for="batchTheme${i}">Tema</label><select class="form-input" id="batchTheme${i}" data-batch-theme="${i}" ${item.discipline?'':'disabled'}><option value="">Sem tema</option>${(item.discipline?curriculumThemeOptions(item.discipline,item.theme):'')}<option value="__new__" ${item.theme==='__new__'?'selected':''}>+ Criar novo tema</option></select>
@@ -17366,14 +17453,92 @@ function readBatchFile(file){
     reader.readAsDataURL(file);
   });
 }
-function registerBatchItem(item,discipline,link){
-  if(linkAlreadyExists(link))return false;
+function pendingClassificationList(){
+  return Array.isArray(D.pendingClassification)?D.pendingClassification:[];
+}
+function removePendingClassification(id){
+  if(!id)return;
+  D.pendingClassification=pendingClassificationList().filter(item=>item.id!==id);
+}
+function registerPendingClassification(item){
   const before=JSON.stringify(D);
   try{
+    const existing=pendingClassificationList().find(p=>p.id===item.pendingId||p.link===item.link);
+    const record={id:existing?.id||uid('pendente'),title:item.title.trim()||item.originalName||item.file?.name||'Material',link:item.link,fileId:item.remoteFileId||'',originalName:item.originalName||item.file?.name||'',discipline:item.discipline||'',theme:item.theme||'',newTheme:item.newTheme||'',type:item.type||'',createdAt:existing?.createdAt||isoNow()};
+    D.pendingClassification=[...pendingClassificationList().filter(p=>p.id!==record.id),record];
+    salvar();
+    return record;
+  }catch(error){D=JSON.parse(before);throw error;}
+}
+function renderPendingClassification(){
+  const host=document.getElementById('melhoriasResumo');
+  if(!host)return;
+  host.querySelector('#pendingClassificationPanel')?.remove();
+  const pending=pendingClassificationList();
+  const panel=document.createElement('section');
+  panel.id='pendingClassificationPanel';
+  panel.className='enh-details';
+  panel.innerHTML=`<div class="cat-head"><div><h3>Materiais a classificar (${pending.length})</h3><p>Arquivos e links aguardando definição de disciplina, tema ou tipo.</p></div><button class="btn btn-primary" id="reviewAllUnclassified" ${pending.length?'':'disabled'}>Revisar todos</button></div>
+    ${pending.map(item=>`<div class="org-row"><div><strong>${escH(item.title)}</strong><p class="cat-note">${escH([item.discipline?labelDisc(item.discipline):'Sem disciplina',item.theme&&item.theme!=='__new__'?labelTema(item.theme):item.newTheme||'Sem tema',item.type?labelTipo(item.type):'Sem tipo'].join(' · '))}</p></div><div class="org-row-actions">${catUrl(item.link)?`<a class="btn btn-outline" href="${escH(catUrl(item.link))}" target="_blank" rel="noopener noreferrer">Abrir</a>`:''}<button class="btn btn-outline" data-review-unclassified="${escH(item.id)}">Classificar</button></div></div>`).join('')||'<p class="cat-note">Nenhum material aguardando classificação.</p>'}`;
+  host.prepend(panel);
+  panel.querySelector('#reviewAllUnclassified').onclick=()=>openPendingClassification();
+  panel.querySelectorAll('[data-review-unclassified]').forEach(button=>button.onclick=()=>openPendingClassification([button.dataset.reviewUnclassified]));
+}
+async function openPendingClassification(ids=null){
+  if(batchBusy||batchDraftLoading)return;
+  await openBatchUpload();
+  const records=pendingClassificationList().filter(p=>!ids||ids.includes(p.id));
+  for(const p of records){
+    if(batchItems.some(item=>item.pendingId===p.id))continue;
+    const item={id:uid('batch'),pendingId:p.id,selected:true,title:p.title,file:null,link:p.link,remoteFileId:p.fileId,originalName:p.originalName,discipline:p.discipline,theme:p.theme,newTheme:p.newTheme,type:p.type,error:''};
+    if(item.discipline&&!getDisc(item.discipline)){item.discipline='';item.theme='';item.newTheme='';}
+    if(item.discipline&&!item.theme)item.theme=suggestThemeIdForText(batchItemText(item),item.discipline);
+    if(!item.discipline)setItemDiscipline(item,'__auto__');
+    if(!item.type)item.type=batchType(item.originalName||item.title,item.link);
+    batchItems.push(item);
+  }
+  batchEl('batchReviewFilter').value='all';
+  renderBatchRows();
+  batchEl('batchStatus').textContent='Revise os materiais da fila e salve os classificados.';
+}
+const renderReviewPendingAnterior=renderReviewTab;
+renderReviewTab=function(){renderReviewPendingAnterior();renderPendingClassification();};
+const syncToCloudSerialAnterior=syncToCloud;
+let cloudPushChain=Promise.resolve();
+syncToCloud=function(manual=false){
+  const request=cloudPushChain.catch(()=>{}).then(()=>syncToCloudSerialAnterior(manual));
+  cloudPushChain=request;
+  return request;
+};
+async function confirmPendingSync(){
+  if(!cloudConfigured())return false;
+  clearTimeout(cloudSaveTimer);
+  return await syncToCloud(false)===true;
+}
+async function uploadPendingItem(item,connection){
+  if(item.file&&!item.link){
+    item.originalName=item.file.name;
+    const result=await batchRequest(connection,{action:'stage',name:item.file.name,mime:item.file.type,base64:await readBatchFile(item.file),course:D.nomeCurso||'SENAI',title:item.title.trim()||item.file.name});
+    item.link=batchDriveLink(result);
+    item.remoteFileId=result.id;
+  }
+  if(!catUrl(item.link))throw Error('O material não tem um link válido.');
+  if(linkAlreadyExists(item.link))return false;
+  registerPendingClassification(item);
+  return true;
+}
+function batchClassificationPayload(item,discipline){
+  return {course:D.nomeCurso||'SENAI',discipline:labelDisc(discipline),general:discipline===GERAL_ID,modality:discipline===GERAL_ID?'':modalidadeDisciplina(getDisc(discipline)),theme:item.theme==='__new__'?item.newTheme.trim():labelTema(item.theme),materialType:labelTipo(item.type),title:item.title.trim()};
+}
+function registerBatchItem(item,discipline,link){
+  const before=JSON.stringify(D);
+  if(linkAlreadyExists(link)){if(item.pendingId){try{removePendingClassification(item.pendingId);salvar();}catch(error){D=JSON.parse(before);throw error;}}return false;}
+  try{
     const temaId=item.theme==='__new__'?findOrCreateTemaByName(item.newTheme.trim(),discipline):item.theme;
-    const now=isoNow(), origem=item.file?'Google Drive':detectarOrigem(link);
-    const material={id:uid('mat'),titulo:item.title.trim(),link,origem,links:[{id:uid('lnk'),titulo:item.file?item.file.name:'',link,origem,ordem:1}],disciplinaId:discipline,temaId:temaId||'',tipoId:item.type,createdAt:now,updatedAt:now,descricao:'',internalNotes:'',statusMaterial:'revisar',readiness:'rascunho',reviewTags:[ensureReviewTag('Revisar cadastro')],checklist:{},ordem:nextOrderFor(discipline,temaId||'',item.type),fixado:false,hiddenProfessor:false,archived:false,archivedAt:''};
+    const now=isoNow(), origem=(item.file||item.remoteFileId)?'Google Drive':detectarOrigem(link);
+    const material={id:uid('mat'),titulo:item.title.trim(),link,origem,links:[{id:uid('lnk'),titulo:item.file?item.file.name:(item.originalName||''),link,origem,ordem:1}],disciplinaId:discipline,temaId:temaId||'',tipoId:item.type,createdAt:now,updatedAt:now,descricao:'',internalNotes:'',statusMaterial:'revisar',readiness:'rascunho',reviewTags:[ensureReviewTag('Revisar cadastro')],checklist:{},ordem:nextOrderFor(discipline,temaId||'',item.type),fixado:false,hiddenProfessor:false,archived:false,archivedAt:''};
     D.materiais.push(material);
+    removePendingClassification(item.pendingId);
     salvar();
     lastMaterialDefaults={disciplinaId:discipline,temaId:temaId||'',tipoId:item.type};
     return true;
@@ -17385,48 +17550,60 @@ function setBatchBusy(busy){
   batchEl('batchDrop').style.pointerEvents=busy?'none':'';
   if(!busy)renderBatchRows();
 }
-async function saveBatch(){
-  if(batchBusy)return;
+async function saveBatch(onlyReady=false){
+  if(batchBusy||batchDraftLoading)return;
   if(batchEl('batchLinks').value.trim())addBatchLinks();
   if(!batchItems.length)return;
   const status=batchEl('batchStatus');
-  if(batchItems.some(item=>!item.discipline||!item.title.trim()||!item.type||(item.theme==='__new__'&&!item.newTheme.trim()))){status.textContent='Confirme as disciplinas que ficaram em aberto e complete os demais campos.';return;}
+  const targets=batchItems.filter(item=>!onlyReady||!batchReviewIssues(item).length);
+  const pending=onlyReady?batchItems.filter(needsPendingClassification):[];
+  if(!targets.length&&!pending.length){status.textContent='Nenhum material disponível para salvar.';return;}
+  if(targets.some(item=>!item.discipline||!item.title.trim()||!item.type||(item.theme==='__new__'&&!item.newTheme.trim()))){status.textContent='Confirme as disciplinas em aberto ou use a opção que guarda as pendências.';return;}
   let connection;
-  try{if(batchItems.some(item=>item.file&&!item.link))connection=batchConnection();}catch(err){batchEl('batchConfig').open=true;status.textContent=err.message;return;}
-  setBatchBusy(true);
-  let created=0,duplicates=0,failed=0,processed=0;
-  const total=batchItems.length;
   try{
-    for(const item of [...batchItems]){
-      const discipline=item.discipline;
+    if([...targets,...pending].some(item=>item.file&&!item.link)||targets.some(item=>item.remoteFileId))connection=batchConnection();
+  }catch(error){batchEl('batchConfig').open=true;status.textContent=error.message;return;}
+  setBatchBusy(true);
+  let created=0,duplicates=0,failed=0,staged=0,processed=0,queueChanged=false;
+  const total=targets.length+pending.length;
+  try{
+    for(const item of targets){
       status.textContent='Salvando '+(++processed)+' de '+total+': '+item.title+'…';
       item.error='';
       try{
-        if(item.file&&!item.link){
-          const data=await readBatchFile(item.file);
-          const result=await batchRequest(connection,{
-            action:'upload',
-            name:item.file.name,
-            mime:item.file.type,
-            base64:data,
-            course:D.nomeCurso||'SENAI',
-            discipline:labelDisc(discipline),
-            general:discipline===GERAL_ID,
-            modality:discipline===GERAL_ID?'':modalidadeDisciplina(getDisc(discipline)),
-            theme:item.theme==='__new__'?item.newTheme.trim():labelTema(item.theme),
-            materialType:labelTipo(item.type),
-            title:item.title.trim()
-          });
+        if(item.remoteFileId&&!linkAlreadyExists(item.link)){
+          const result=await batchRequest(connection,{action:'classify',fileId:item.remoteFileId,originalName:item.originalName,...batchClassificationPayload(item,item.discipline)});
+          item.link=batchDriveLink(result);
+        }else if(item.file&&!item.link){
+          const result=await batchRequest(connection,{action:'upload',name:item.file.name,mime:item.file.type,base64:await readBatchFile(item.file),...batchClassificationPayload(item,item.discipline)});
           item.link=batchDriveLink(result);
         }
-        if(registerBatchItem(item,discipline,item.link))created++;else duplicates++;
+        if(registerBatchItem(item,item.discipline,item.link))created++;else duplicates++;
+        if(item.pendingId)queueChanged=true;
         batchItems=batchItems.filter(x=>x!==item);
-      }catch(err){item.error=err.message;failed++;}
+      }catch(error){item.error=error.message;failed++;}
     }
-    if(currentAdminDiscId){renderAdminDiscSelectors();renderAdminDisc();}else renderAdminHome();
+    for(const item of pending){
+      status.textContent='Guardando pendência '+(++processed)+' de '+total+': '+item.title+'…';
+      item.error='';
+      try{
+        if(await uploadPendingItem(item,connection)){staged++;queueChanged=true;}else duplicates++;
+        batchItems=batchItems.filter(x=>x!==item);
+      }catch(error){item.error=error.message;failed++;}
+    }
+    let synced=false;
+    if(queueChanged){
+      status.textContent='Confirmando sincronização das pendências…';
+      synced=await confirmPendingSync();
+    }
+    if(sessionStorage.getItem('mat_admin_tab')==='revisao')renderReviewTab();else if(currentAdminDiscId){renderAdminDiscSelectors();renderAdminDisc();}else renderAdminHome();
     if(document.getElementById('tabPlanejamento').style.display!=='none')renderPlanTab();
-    status.textContent=created+' cadastrado(s), '+duplicates+' já existente(s), '+failed+' com erro. Os itens com erro podem ser reenviados.';
-  }finally{setBatchBusy(false);}
+    if(onlyReady&&batchItems.length)batchEl('batchReviewFilter').value='pending';
+    status.textContent=created+' cadastrado(s), '+staged+' enviado(s) para Pendências, '+duplicates+' já existente(s), '+failed+' com erro. '+(queueChanged?(synced?'Sincronização confirmada.':'Sincronização não confirmada. Confira Configurações → Enviar para nuvem.'):'' );
+  }finally{
+    setBatchBusy(false);
+    if(!batchDraftUnavailable)try{await persistBatchDraft();setBatchDraftNotice(batchItems.length?'Itens ainda no navegador, guardados para revisar depois.':'');}catch(error){setBatchDraftNotice('Não foi possível guardar os pendentes. Mantenha esta janela aberta.');}
+  }
 }
 
 // INIT
