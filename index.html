@@ -1210,17 +1210,32 @@ textarea.form-input{resize:vertical;min-height:70px;line-height:1.5}
       </div>
       <p class="cat-note">O Drive cria as pastas por curso, modalidade, disciplina, tipo e tema. Materiais gerais têm uma pasta própria.</p><div id="batchBulk" hidden style="position:sticky;top:0;z-index:3;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;margin:12px 0">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="batchAll" onchange="selectBatchItems(this.checked?'all':'none')"> Selecionar todos</label>
-          <button class="btn btn-outline" type="button" onclick="selectBatchItems('no-theme')">Selecionar sem tema</button><button class="btn btn-outline" type="button" onclick="selectBatchItems('no-disc')">Sem disciplina</button>
-          <strong id="batchCount" role="status" style="font-size:12px"></strong>
+          <strong id="batchReviewSummary" role="status" style="font-size:13px;flex:1"></strong>
+          <label for="batchReviewFilter" class="form-label" style="margin:0">Mostrar</label>
+          <select id="batchReviewFilter" class="form-input" style="width:auto" onchange="renderBatchRows()">
+            <option value="all">Todos · pendências primeiro</option>
+            <option value="pending">Precisam de revisão</option>
+            <option value="no-disc">Sem disciplina</option>
+            <option value="no-theme">Sem tema</option>
+            <option value="ready">Classificados</option>
+          </select>
         </div>
-        <div class="form-group" style="margin-top:10px"><label class="form-label" for="batchBulkDisc">Disciplina dos selecionados</label><select class="form-input" id="batchBulkDisc" onchange="updateBatchBulkThemes()"></select></div><div class="form-row" style="margin-top:10px">
+        <details id="batchBulkControls" style="margin-top:10px">
+          <summary style="cursor:pointer;font-weight:600;font-size:13px">Classificar vários materiais <span id="batchCount" style="font-weight:400"></span></summary>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="batchAll" onchange="selectBatchItems(this.checked?'all':'none')"> Selecionar todo o lote</label>
+            <button class="btn btn-outline" type="button" onclick="selectBatchItems('no-disc')">Selecionar sem disciplina</button>
+            <button class="btn btn-outline" type="button" onclick="selectBatchItems('no-theme')">Selecionar sem tema</button>
+          </div>
+          <div class="form-group" style="margin-top:10px"><label class="form-label" for="batchBulkDisc">Disciplina dos selecionados</label><select class="form-input" id="batchBulkDisc" onchange="updateBatchBulkThemes()"></select></div><div class="form-row" style="margin-top:10px">
           <div><label class="form-label" for="batchBulkTheme">Tema dos selecionados</label><select class="form-input" id="batchBulkTheme" onchange="batchEl('batchBulkNewTheme').hidden=this.value!=='__new__'"></select>
             <input class="form-input" id="batchBulkNewTheme" placeholder="Nome do novo tema" aria-label="Nome do novo tema para os selecionados" hidden style="margin-top:6px"></div>
           <div><label class="form-label" for="batchBulkType">Tipo dos selecionados</label><select class="form-input" id="batchBulkType"></select></div>
         </div>
         <button class="btn btn-primary" type="button" id="batchApply" onclick="applyBatchClassification()">Aplicar aos selecionados</button>
         <p class="cat-note" style="margin:7px 0 0">Aplique apenas os campos que quiser alterar. Para aplicar um tema a vários itens, escolha uma disciplina comum.</p>
+      
+        </details>
       </div>
       <div id="batchRows"></div>
       <details id="batchConfig" style="margin-top:14px">
@@ -17034,6 +17049,8 @@ function openBatchUpload(preferredDiscId){
   const overlay=batchEl('batchUploadOverlay');
   if(batchBusy)return;
   batchItems=[];
+  batchEl('batchReviewFilter').value='all';
+  batchEl('batchBulkControls').open=false;
   batchEl('batchLinks').value='';
   batchEl('batchStatus').textContent='';
   batchEl('batchDisc').innerHTML='<option value="__auto__">Sugerir disciplina automaticamente</option>'+batchDisciplineOptions();
@@ -17173,12 +17190,51 @@ function updateBatchBulkThemes(){
   }
   select.disabled=batchBusy||!disc;
 }
+function batchReviewIssues(item){
+  const issues=[];
+  if(!item.discipline)issues.push('Sem disciplina');
+  if(!item.theme)issues.push('Sem tema');
+  if(item.theme==='__new__'&&!item.newTheme.trim())issues.push('Nome do novo tema ausente');
+  if(!item.type)issues.push('Sem tipo');
+  if(!item.title.trim())issues.push('Sem título');
+  if(item.error)issues.push('Erro no envio');
+  return issues;
+}
+function batchReviewRank(item){
+  if(!item.discipline)return 0;
+  if(!item.theme)return 1;
+  return batchReviewIssues(item).length?2:3;
+}
+function batchVisibleRows(items,filter){
+  return items.map((item,i)=>({item,i})).filter(({item})=>{
+    if(filter==='pending')return batchReviewIssues(item).length>0;
+    if(filter==='no-disc')return !item.discipline;
+    if(filter==='no-theme')return !item.theme;
+    if(filter==='ready')return batchReviewIssues(item).length===0;
+    return true;
+  }).sort((a,b)=>batchReviewRank(a.item)-batchReviewRank(b.item)||a.i-b.i);
+}
+function batchReviewBadge(item){
+  const issues=batchReviewIssues(item);
+  return '<span style="font-weight:600;font-size:12px;color:'+(issues.length?'var(--red)':'#167044')+'">'+(issues.length?escH(issues.join(' · ')):'✓ Classificado')+'</span>';
+}
+function refreshBatchReviewBadge(index){
+  const item=batchItems[index];
+  const badge=document.querySelector('[data-batch-review="'+index+'"]');
+  if(badge)badge.innerHTML=batchReviewBadge(item);
+  const row=document.querySelector('[data-batch-row="'+index+'"]');
+  if(row)row.style.borderLeftColor=batchReviewRank(item)<3?'var(--red)':'#34a853';
+  updateBatchSelection();
+}
 function updateBatchSelection(){
   const selected=batchItems.filter(item=>item.selected);
   const n=selected.length,total=batchItems.length;
   batchEl('batchBulk').hidden=!total;
-  const pending=batchItems.filter(item=>!item.discipline).length;
-  batchEl('batchCount').textContent=n+' de '+total+' selecionado(s)'+(pending?' · '+pending+' sem disciplina':'');
+  const missingDisc=batchItems.filter(item=>!item.discipline).length;
+  const missingTheme=batchItems.filter(item=>!item.theme).length;
+  const pending=batchItems.filter(item=>batchReviewIssues(item).length).length;
+  batchEl('batchReviewSummary').textContent=total+' arquivos · '+pending+' a revisar · '+missingDisc+' sem disciplina · '+missingTheme+' sem tema';
+  batchEl('batchCount').textContent='('+n+' de '+total+' selecionados)';
   const all=batchEl('batchAll');
   all.checked=total>0&&n===total;
   all.indeterminate=n>0&&n<total;
@@ -17188,6 +17244,7 @@ function updateBatchSelection(){
 function selectBatchItems(mode){
   if(batchBusy)return;
   for(const item of batchItems)item.selected=mode==='all'||(mode==='no-theme'&&!item.theme)||(mode==='no-disc'&&!item.discipline);
+  if(mode==='no-theme'||mode==='no-disc')batchEl('batchReviewFilter').value=mode;
   renderBatchRows();
 }
 function applyBatchClassification(){
@@ -17218,24 +17275,27 @@ function applyBatchClassification(){
 function renderBatchRows(){
 
   const el=batchEl('batchRows');
-  el.innerHTML=batchItems.map((item,i)=>`<div style="border:1px solid var(--border);border-radius:12px;padding:12px;margin:8px 0">
+  const rows=batchVisibleRows(batchItems,batchEl('batchReviewFilter').value);
+  el.innerHTML=rows.map(({item,i})=>`<div data-batch-row="${i}" style="border:1px solid var(--border);border-left:4px solid ${batchReviewRank(item)<3?'var(--red)':'#34a853'};border-radius:12px;padding:10px 12px;margin:8px 0">
+    <div data-batch-review="${i}" style="margin-bottom:6px">${batchReviewBadge(item)}</div>
     <div style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-batch-select="${i}" ${item.selected?'checked':''} aria-label="Selecionar material ${i+1}"><input class="form-input" aria-label="Título do material ${i+1}" data-batch-title="${i}" value="${escH(item.title)}"><button class="btn btn-outline" data-batch-remove="${i}" aria-label="Remover material">×</button></div>
     <div class="cat-note">${escH(item.file?item.file.name:item.link)}</div>
-    <div style="margin-top:8px"><label class="form-label" for="batchDiscRow${i}">Disciplina</label><select class="form-input" id="batchDiscRow${i}" data-batch-disc="${i}"><option value="">Escolher disciplina</option>${batchDisciplineOptions()}</select>${!item.discipline?'<small style="color:var(--red)">Disciplina a confirmar</small>':''}</div>
+    <div style="margin-top:8px"><label class="form-label" for="batchDiscRow${i}">Disciplina</label><select class="form-input" id="batchDiscRow${i}" data-batch-disc="${i}"><option value="">Escolher disciplina</option>${batchDisciplineOptions()}</select></div>
     <div class="form-row" style="margin-top:8px">
       <div><label class="form-label" for="batchTheme${i}">Tema</label><select class="form-input" id="batchTheme${i}" data-batch-theme="${i}" ${item.discipline?'':'disabled'}><option value="">Sem tema</option>${(item.discipline?curriculumThemeOptions(item.discipline,item.theme):'')}<option value="__new__" ${item.theme==='__new__'?'selected':''}>+ Criar novo tema</option></select>
       <input class="form-input" data-batch-new="${i}" aria-label="Novo tema" placeholder="Nome do novo tema" value="${escH(item.newTheme)}" style="margin-top:6px;display:${item.theme==='__new__'?'':'none'}"></div>
       <div><label class="form-label" for="batchType${i}">Tipo</label><select class="form-input" id="batchType${i}" data-batch-type="${i}">${tiposOrdenados().map(t=>`<option value="${escH(t.id)}" ${item.type===t.id?'selected':''}>${escH(t.nome)}</option>`).join('')}</select></div>
     </div>${item.error?`<p role="alert" style="color:var(--red)">${escH(item.error)}</p>`:''}</div>`).join('');
   el.querySelectorAll('[data-batch-select]').forEach(e=>e.onchange=()=>{batchItems[e.dataset.batchSelect].selected=e.checked;updateBatchSelection();});
-  el.querySelectorAll('[data-batch-title]').forEach(e=>e.oninput=()=>batchItems[e.dataset.batchTitle].title=e.value);
+  el.querySelectorAll('[data-batch-title]').forEach(e=>e.oninput=()=>{batchItems[e.dataset.batchTitle].title=e.value;refreshBatchReviewBadge(e.dataset.batchTitle);});
   el.querySelectorAll('[data-batch-disc]').forEach(e=>{e.value=batchItems[e.dataset.batchDisc].discipline;e.onchange=()=>{setItemDiscipline(batchItems[e.dataset.batchDisc],e.value);renderBatchRows();};});
-  el.querySelectorAll('[data-batch-type]').forEach(e=>{batchItems[e.dataset.batchType].type=e.value;e.onchange=()=>batchItems[e.dataset.batchType].type=e.value;});
+  el.querySelectorAll('[data-batch-type]').forEach(e=>{batchItems[e.dataset.batchType].type=e.value;e.onchange=()=>{batchItems[e.dataset.batchType].type=e.value;renderBatchRows();};});
   el.querySelectorAll('[data-batch-theme]').forEach(e=>e.onchange=()=>{batchItems[e.dataset.batchTheme].theme=e.value;renderBatchRows();});
-  el.querySelectorAll('[data-batch-new]').forEach(e=>e.oninput=()=>batchItems[e.dataset.batchNew].newTheme=e.value);
+  el.querySelectorAll('[data-batch-new]').forEach(e=>e.oninput=()=>{batchItems[e.dataset.batchNew].newTheme=e.value;refreshBatchReviewBadge(e.dataset.batchNew);});
   el.querySelectorAll('[data-batch-remove]').forEach(e=>e.onclick=()=>{batchItems.splice(Number(e.dataset.batchRemove),1);renderBatchRows();});
   batchEl('batchSave').disabled=batchBusy||!batchItems.length&&!batchEl('batchLinks').value.trim();
   if(!batchItems.length)el.innerHTML='<p class="cat-note">Adicione arquivos ou links para começar.</p>';
+  else if(!rows.length)el.innerHTML='<p class="cat-note">Nenhum material corresponde ao filtro selecionado.</p>';
   updateBatchSelection();
 }
 function saveBatchConnectionDraft(){
