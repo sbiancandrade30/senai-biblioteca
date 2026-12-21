@@ -7994,6 +7994,19 @@ async function testBatchConnection(){
     status.textContent='Conectado: '+result.folder;
   }catch(err){status.textContent='Falha: '+err.message;}
 }
+function batchDriveLink(result){
+  const id=String(result.id||'');
+  if(!/^[A-Za-z0-9_-]+$/.test(id))throw Error('O Drive não retornou um identificador válido.');
+  const url=new URL('https://drive.google.com/file/d/'+id+'/view');
+  try{
+    const original=new URL(result.url);
+    if(original.protocol==='https:'&&['drive.google.com','docs.google.com'].includes(original.hostname)){
+      const resourceKey=original.searchParams.get('resourcekey');
+      if(resourceKey)url.searchParams.set('resourcekey',resourceKey);
+    }
+  }catch(error){}
+  return url.href;
+}
 function readBatchFile(file){
   return new Promise((resolve,reject)=>{
     const reader=new FileReader();
@@ -8052,8 +8065,7 @@ async function saveBatch(){
             materialType:labelTipo(item.type),
             title:item.title.trim()
           });
-          if(!/^https:\/\/drive\.google\.com\//.test(result.url))throw Error('O Drive não retornou um link válido.');
-          item.link=result.url;
+          item.link=batchDriveLink(result);
         }
         if(registerBatchItem(item,discipline,item.link))created++;else duplicates++;
         batchItems=batchItems.filter(x=>x!==item);
